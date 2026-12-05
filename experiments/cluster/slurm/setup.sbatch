@@ -18,6 +18,8 @@ rm -f cluster/.runtime-ready
 printf 'Setup job %s on %s at %s\n' "$SLURM_JOB_ID" "$(hostname)" "$(date -Is)"
 # Restore on a compute node, not on the shared login node. Never snapshot here.
 export MAKEFLAGS="-j1"
+# Build fs using its bundled libuv.
+export USE_BUNDLED_LIBUV=1
 Rscript -e 'options(Ncpus = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "4"))); renv::restore(prompt = FALSE)'
 Rscript cluster/check_env.R
 Rscript -e 'renv::status()'
