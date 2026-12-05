@@ -14,8 +14,47 @@ if [[ -n "${R_MODULE:-}" ]]; then
     module load "$R_MODULE" || return 1
 fi
 if [[ -n "${R_BIN:-}" ]]; then
-    [[ -x "$R_BIN/Rscript" ]] || { echo "No Rscript in R_BIN=$R_BIN" >&2; return 1; }
+    [[ -x "$R_BIN/Rscript" ]] || {
+        echo "No Rscript in R_BIN=$R_BIN" >&2
+        return 1
+    }
+
+    _r_prefix="$(dirname "$R_BIN")"
+
+    # Activate the full Micromamba environment when applicable.
+    if [[ -d "$_r_prefix/conda-meta" ]]; then
+
+        export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-$HOME/.local/micromamba}"
+
+        _mamba="$HOME/.local/bin/micromamba"
+
+        [[ -x "$_mamba" ]] || {
+            echo "Micromamba executable not found." >&2
+            return 1
+        }
+
+        _hook="$("$_mamba" shell hook --shell bash)" || return 1
+
+        # Activation scripts may reference unset variables.
+        _nounset=0
+        if [[ $- == *u* ]]; then
+            _nounset=1
+            set +u
+        fi
+
+        if ! eval "$_hook" || ! micromamba activate "$_r_prefix"; then
+            if [[ "$_nounset" == 1 ]]; then set -u; fi
+            return 1
+        fi
+
+        if [[ "$_nounset" == 1 ]]; then set -u; fi
+
+        unset _mamba _hook _nounset
+    fi
+
     export PATH="$R_BIN:$PATH"
+
+    unset _r_prefix
 fi
 command -v Rscript >/dev/null || { echo 'Rscript unavailable: configure R_MODULE or R_BIN.' >&2; return 1; }
 # Use the project autoloader even if the submitting shell had another R project.
