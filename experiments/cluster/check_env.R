@@ -5,6 +5,9 @@ expected <- vapply(lock$Packages, function(p) p$Version, character(1))
 actual <- vapply(names(expected), function(pkg) {
   tryCatch(as.character(packageVersion(pkg)), error = function(e) NA_character_)
 }, character(1))
+# Compare normalized R package versions.
+expected <- as.character(package_version(expected))
+
 bad <- is.na(actual) | actual != expected
 if (any(bad)) {
   print(data.frame(package = names(expected)[bad], expected = expected[bad],
