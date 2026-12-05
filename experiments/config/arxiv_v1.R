@@ -37,13 +37,13 @@ config <- list(
   # Monte Carlo design
   # ==========================================================
 
-  n_dgp = 10L,
+  n_dgp = 20L,
 
   n_reps = 3L,
 
   n_per_class = c(
-    3L, 5L, 8L, 12L,
-    18L, 25L, 35L, 50L
+    3L, 5L, 6L, 8L, 10L,
+    11L, 18L, 25L, 35L, 50L
   ),
 
   regimes = c(
