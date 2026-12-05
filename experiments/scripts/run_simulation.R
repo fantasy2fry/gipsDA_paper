@@ -1,10 +1,14 @@
 # Run from the experiments/ directory.
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1L || length(args) > 3L) {
-  stop("Usage: Rscript scripts/run_simulation.R <quick|pilot> [workers] [run_id]")
+  stop("Usage: Rscript scripts/run_simulation.R <quick|pilot|arxiv_v1> [workers] [run_id]")
 }
 profile <- args[1L]
-stopifnot(profile %in% c("quick", "pilot"))
+stopifnot(profile %in% c(
+  "quick",
+  "pilot",
+  "arxiv_v1"
+))
 workers <- if (length(args) >= 2L) as.integer(args[2L]) else 1L
 run_id <- if (length(args) >= 3L) args[3L] else profile
 stopifnot(length(workers) == 1L, !is.na(workers), workers >= 1L,
