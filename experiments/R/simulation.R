@@ -79,6 +79,8 @@ run_replication <- function(
     calibration_seed = dgp$calibration$seed,
 
     psi = dgp$calibration$psi,
+    alpha = dgp$calibration$alpha,
+    calibration_method = dgp$calibration$method,
 
     calibration_target =
       dgp$calibration$target_accuracy,

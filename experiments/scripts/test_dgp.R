@@ -82,12 +82,29 @@ results <- lapply(seq_along(scenarios), function(i) {
   # ==========================================================
   # Calibrate difficulty
   # ==========================================================
+  uncalibrated_dgp <- dgp
 
   dgp <- calibrate_dgp(
     dgp,
     target_accuracy = 0.85,
     n_calibration_per_class = 1000,
     seed = 3000 + i
+  )
+
+  # Covariances must remain unchanged
+  stopifnot(
+    identical(
+      dgp$covariances,
+      uncalibrated_dgp$covariances
+    )
+  )
+
+  # Means must be scaled by alpha
+  stopifnot(
+    isTRUE(all.equal(
+      dgp$means,
+      dgp$calibration$alpha * uncalibrated_dgp$means
+    ))
   )
 
   # ==========================================================
@@ -145,6 +162,7 @@ results <- lapply(seq_along(scenarios), function(i) {
   data.frame(
     scenario = scenario,
     psi = dgp$calibration$psi,
+    alpha = dgp$calibration$alpha,
     target = dgp$calibration$target_accuracy,
     calibration_accuracy =
       dgp$calibration$achieved_accuracy,

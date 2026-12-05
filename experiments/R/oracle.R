@@ -61,16 +61,13 @@ oracle_accuracy <- function(dgp, data) {
 # Scale all covariance matrices
 # ============================================================
 
-scale_dgp <- function(dgp, psi) {
+scale_dgp_means <- function(dgp, alpha) {
 
-  stopifnot(is.finite(psi), psi > 0)
+  stopifnot(is.finite(alpha), alpha > 0)
 
   scaled <- dgp
 
-  scaled$covariances <- lapply(
-    dgp$covariances,
-    function(Sigma) psi * Sigma
-  )
+  scaled$means <- alpha * dgp$means
 
   scaled
 }
@@ -118,10 +115,11 @@ calibrate_dgp <- function(
   evaluate_scale <- function(log_psi) {
 
     psi <- exp(log_psi)
+    alpha <- 1 / sqrt(psi)
 
-    candidate <- scale_dgp(dgp, psi)
+    candidate <- scale_dgp_means(dgp, alpha)
 
-    X_scaled <- Mu + sqrt(psi) * residuals
+    X_scaled <- alpha * Mu + residuals
 
     predictions <- oracle_predict(
       candidate,
@@ -199,11 +197,14 @@ calibrate_dgp <- function(
 
   # Return calibrated DGP
   psi <- exp(best_log_psi)
+  alpha <- 1 / sqrt(psi)
 
-  result <- scale_dgp(dgp, psi)
+  result <- scale_dgp_means(dgp, alpha)
 
   result$calibration <- list(
     psi = psi,
+    alpha = alpha,
+    method = "mean_scaling",
     target_accuracy = target_accuracy,
     achieved_accuracy = best_accuracy,
     tolerance = tolerance,
