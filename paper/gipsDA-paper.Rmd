@@ -1,5 +1,5 @@
 ---
-title: "gipsDA: An R Package for Discriminant Analysis Regularized by Projection onto Cone Invariant Under Action of the Underlying Subgroup of The Symmetry Group"
+title: "gipsDA: Gaussian Classification with Learned Covariance Symmetries"
 date: "2026-11-09"
 abstract: > 
   Statistical classification is a fundamental problem in machine learning and data
@@ -7,47 +7,27 @@ abstract: >
   financial forecasting. Among the vast landscape of classification algorithms, generative
   models such as Linear and Quadratic Discriminant Analysis (LDA and QDA) remain
   cornerstones of the field due to their rigorous statistical foundations,
-  interpretability, and computational efficiency. However, nowadays these classical
-  methods are frequently confronted with high-dimensional datasets, scenarios where theby
-  number of features rivals or exceeds the number of observations. In such environments,
-  standard estimation techniques often fail, necessitating the development of more
-  robust approaches. We propose a novel solution to this challenge by harnessing the concept of invariance
-  under the action of a subgroup of the symmetric group for the task of discriminant
-  analysis. Specifically, we explore how identifying and enforcing permutation
-  symmetries within the data can serve as a form of model-based regularization,
-  stabilizing covariance estimation without resorting to arbitrary shrinkage.
+  interpretability, and computational efficiency. When the number of features
+  approaches or exceeds the number of observations, the sample covariance matrices
+  can be unstable or singular. We regularize covariance estimates in LDA and QDA by
+  learning which permutations of the variables leave the covariance matrix unchanged.
   **Keywords:** Classification, Discriminant Analysis, High-dimensional, Regularization,
   Permutation Symmetries, Covariance Estimation
 draft: true
 author:  
   - name: Adam Chojecki
-    affiliation: MiNI PW
-    address:
-    - Department of Letter Q
-    - Somewhere, Australia
-    url: https://www.britannica.com/animal/quokka
-    orcid: 0000-1721-1511-1101
-    email:  qquo@ulm.edu
+    affiliation: Faculty of Mathematics and Information Science, Warsaw University of Technology
+    address: Koszykowa 75, 00-662 Warsaw, Poland
+    orcid: 0009-0008-2902-4096
+    email: adam.prze.choj@gmail.com
   - name: Norbert Frydrysiak
-    affiliation:
-    - University of Little Mates
-    - University of Aussie Animals
-    address:
-    - Department of Letter Q, Somewhere, Australia
-    - Department of Marsupials, Somewhere, Australia
-    url: https://www.britannica.com/animal/bilby
-    email: bbil@ulm.edu
-    orcid: 0000-0002-0912-0225
+    affiliation: Faculty of Mathematics and Information Science, Warsaw University of Technology
+    address: Koszykowa 75, 00-662 Warsaw, Poland
+    email: norbert.frydrysiak@proton.me
   - name: Antoni Kingston
-    affiliation:
-    - University of Little Mates
-    - University of Aussie Animals
-    address:
-    - Department of Letter Q, Somewhere, Australia
-    - Department of Marsupials, Somewhere, Australia
-    url: https://www.britannica.com/animal/bilby
-    email: bbil@ulm.edu
-    orcid: 0000-0002-0912-0225
+    affiliation: Faculty of Mathematics and Information Science, Warsaw University of Technology
+    address: Koszykowa 75, 00-662 Warsaw, Poland
+    email: qqtrol@gmail.com
 type: package
 output: 
   rjtools::rjournal_article:
@@ -70,23 +50,16 @@ library(kableExtra)
 
 # Introduction
 Well-established generative classifiers, such as Linear Discriminant Analysis (LDA) and Quadratic Discriminant Analysis (QDA), remain fundamental tools in statistical machine learning [@elemstats] due to their interpretability and closed-form solutions.
-However, the performance of these methods is critically dependent on accurate estimation of class-conditional covariance matrices, denoted as $\boldsymbol{\Sigma}$.
-In the current state of affairs it is not uncommon for researchers to  encounter high-dimensional datasets where the number of features ($p$) is large relative to the number of available observations ($n$).
-In such settings, standard estimators often fail, rendering classical methods suboptimal or entirely inapplicable.
+Both methods rely on estimates of the within-class covariance. These estimates can be unreliable when the number of features ($p$) is large relative to the number of observations ($n$).
 
-The bottleneck of the aforementioned classifiers lies in the sample covariance matrix, $\hat{\boldsymbol{\Sigma}}$.
-For a dataset with $p$ features, the covariance matrix contains $p(p+1)/2$ unique parameters that must be estimated.
-This implies a quadratic relation between model's complexity and the dimension of the feature space.
-The relation leads to two primary challenges:
+A covariance matrix for $p$ features has $p(p+1)/2$ distinct entries. Estimating all of them from a small sample poses two problems.
 
-1. **Parameter Instability:** When $p$ is large, the number of parameters to estimate can easily exceed the information content available in the training data. This results in estimates with high variance, leading to overfitting and poor generalization performance on unseen data.
-2. **Estimator Singularity:** In extreme regimes where the number of features exceeds the sample size ($p > n$), the sample covariance matrix $\hat{\boldsymbol{\Sigma}}$ becomes rank-deficient. Consequently, it is no longer positive definite and, as such, not invertible. Since the decision functions for both LDA and QDA require computation of the precision matrix $\hat{\boldsymbol{\Sigma}}^{-1}$, classical algorithms break down in these scenarios.
+1. **Unstable estimates.** With few observations per feature, estimated covariances can vary widely across training samples. Predictions for new observations can then depend strongly on the sample used to fit the classifier.
+2. **Singular estimates.** For example, in QDA a class with $n_g$ observations has a sample covariance matrix of rank at most $n_g-1$. When $p \ge n_g$, this matrix is singular and the usual QDA rule cannot invert it. LDA faces the same problem when its shared within-class covariance estimate is singular.
 
-One way of mitigating these are various regularization techniques.
-While standard approaches often involve scalar shrinkage (e.g., shrinking towards the identity matrix) [@friedman1989regularized], [@ledoit2004well], this project explores a structural approach.
-We explore whether by identifying and enforcing permutation symmetries within the data — where certain variables are to be exchangeable — one can significantly reduce the number of free parameters required to estimate the covariance structure.
+Regularization can address both problems. A common approach shrinks the sample covariance matrix towards a target such as the identity matrix [@friedman1989regularized; @ledoit2004well]. We instead look for permutation symmetries that allow several entries of the covariance matrix to be estimated together.
 
-The assumption that distinct features in a dataset share a permutation symmetry—meaning they remain invariant under specific reorderings—may appear (and often is) overly restrictive [@andersson1998symmetry]. In classical multivariate analysis, features are usually treated as distinct entities with unique variances and pairwise correlations. However, in the context of high-dimensional data, the assumption of symmetry is not only mathematically convenient but often empirically justified by the underlying nature of data itself.
+Covariance symmetry means that the covariance matrix stays the same under specific reorderings of variables. This can be a strong assumption [@andersson1998symmetry]. Whether it is plausible depends on what the variables measure.
 
 The core may be the concept of *exchangeability*. In many datasets, features are not arbitrary measurements but rather collections of comparable units. Consider following domains where symmetry naturally arises:
 
@@ -96,7 +69,7 @@ The core may be the concept of *exchangeability*. In many datasets, features are
 
 Furthermore, the \CRANpkg{gips} approach utilized by our package does not require prior knowledge of these specific relationships. Unlike rigid regularization methods that force the covariance matrix towards a specific target (such as the identity matrix), \CRANpkg{gips} methodology aims to discover the optimal symmetry structure from the data itself [@JSSv112i07].
 
-We introduce and implementat a novel regularization framework for Discriminant Analysis,  designed for the "High Dimension, Low Sample Size" (HDLSS) regime. 
+We implement this approach in \CRANpkg{gipsDA} for discriminant analysis with many features and few observations.
 
 We highlight following functionalitites of our package: TODO
 * Funkcjonalności do zmyślenia / przekonania siebie samego
@@ -113,13 +86,13 @@ The rest of the article is organized as follows. TODO
 
 ## Linear and quadratic discriminant analysis
 
-Classical LDA and QDA model class-conditional distributions as multivariate Gaussians $\mathrm{N}_p(\boldsymbol{\mu}_g,\boldsymbol{\Sigma}_g)$ and assign a new observation $\mathbf{x}$ to the class maximizing the posterior probability, or equivalently the discriminant score [@elemstats; @venables2002]. LDA assumes a common covariance $\boldsymbol{\Sigma}_g\equiv\boldsymbol{\Sigma}$ for all classes $g=1,\ldots,m$, so that the decision boundaries are linear in $\mathbf{x}$ and estimation reduces to class means together with a single pooled sample covariance. QDA relaxes the homoscedasticity assumption and estimates a separate $\boldsymbol{\Sigma}_g$ in each class, yielding quadratic boundaries at the price of many more covariance parameters. In both cases the plug-in rules depend on invertible covariance estimates, which is precisely where the permutation-invariant projections from \CRANpkg{gips} become useful.
+Classical LDA and QDA model the $p$ features in each class $g$ by a $p$-dimensional Gaussian distribution $\mathrm{N}_p(\boldsymbol{\mu}_g,\boldsymbol{\Sigma}_g)$. They assign a new observation $\mathbf{x}$ to the class with the highest posterior probability, or equivalently the highest discriminant score [@elemstats; @venables2002]. LDA assumes a common covariance $\boldsymbol{\Sigma}_g\equiv\boldsymbol{\Sigma}$ for all classes $g=1,\ldots,m$, which leads to linear decision boundaries in $\mathbf{x}$. LDA estimates a mean for each class and combines the within-class covariance estimates into a single matrix. QDA estimates a separate $\boldsymbol{\Sigma}_g$ in each class, yielding quadratic boundaries at the price of many more covariance parameters. In both cases the plug-in rules depend on invertible covariance estimates, which is precisely where the permutation-invariant projections from \CRANpkg{gips} become useful.
 
 ## The \CRANpkg{gips} methodology
 
 The methodology of \CRANpkg{gipsDA} builds on the theory of Gaussian models invariant under permutation symmetry, as developed by @10.1214/22-AOS2174 and implemented in the \CRANpkg{gips} package [@JSSv112i07]. We summarize only the ingredients needed later; for proofs, conjugacy results, and algorithmic details we refer the reader to those sources.
 
-Let $Z^{(1)},\ldots,Z^{(n)}$ be an i.i.d.\ sample from the centered Gaussian distribution $\mathrm{N}_p(0,\boldsymbol{\Sigma})$, and let $\mathfrak{S}_p$ denote the symmetric group on $\{1,\ldots,p\}$. For a subgroup $\Gamma\subset\mathfrak{S}_p$, the model is said to be *invariant under*  $\ \Gamma$ if
+Let $Z^{(1)},\ldots,Z^{(n)}$ be an i.i.d.\ sample from the centered Gaussian distribution $\mathrm{N}_p(0,\boldsymbol{\Sigma})$. For a nonzero mean, we subtract the known mean or estimate it by the sample mean and use the centered observations, leaving $n-1$ degrees of freedom in the latter case. Let $\mathfrak{S}_p$ denote the symmetric group on $\{1,\ldots,p\}$. For a subgroup $\Gamma\subset\mathfrak{S}_p$, the covariance is *invariant under* $\Gamma$ if
 $$
 g\cdot\boldsymbol{\Sigma}\cdot g^\top = \boldsymbol{\Sigma}
 \quad\text{for all } g\in\Gamma,
@@ -146,25 +119,56 @@ $$
 \sum_{\sigma\in\Gamma}
 \sigma\cdot S\cdot\sigma^\top.
 $$
-The projected matrix inherits the equality constraints induced by $\Gamma$, which reduces the number of free covariance parameters. In particular, when $\Gamma=\langle\sigma\rangle$ is cyclic, the maximum likelihood estimator of $\boldsymbol{\Sigma}$ under this constraint exists as soon as the sample size exceeds the number of cycles of $\sigma$ (counting in cycles of length 1), which can be substantially smaller than $p$ [@JSSv112i07].
+The projected matrix inherits the equality constraints induced by $\Gamma$, which reduces the number of free covariance parameters. For a fixed cyclic group $\Gamma=\langle\sigma\rangle$, the constrained maximum likelihood estimator of $\boldsymbol{\Sigma}$ exists almost surely when the available degrees of freedom ($n$ for a known mean, $n-1$ for an estimated mean) are at least the number of cycles of $\sigma$, including cycles of length one. This number can be substantially smaller than $p$ [@JSSv112i07].
 
-Model selection over candidate symmetries is carried out in a Bayesian framework. Placing a uniform prior on the set of cyclic subgroups of $\mathfrak{S}_p$ and a Diaconis--Ylvisaker conjugate prior on the precision matrix [@diaconis1979conjugate] yields an explicit posterior over permutation structures [@10.1214/22-AOS2174]. The \CRANpkg{gips} package returns either the maximum a posteriori (MAP) cyclic subgroup or an approximation of the full posterior; the empirical covariance is then replaced by its projection onto the corresponding invariant cone. For $p\le 9$ the search can be exhaustive, while for larger $p$ a Metropolis--Hastings sampler is used [@JSSv112i07]. Multi-sample Bayesian selection over several covariance matrices that share one permutation structure is also available in \CRANpkg{gips} (version $\ge 1.3.0$).
+Model selection over candidate symmetries is carried out in a Bayesian framework. Placing a uniform prior on the set of cyclic subgroups of $\mathfrak{S}_p$ and a Diaconis--Ylvisaker conjugate prior on the precision matrix [@diaconis1979conjugate] yields an explicit posterior over permutation structures [@10.1214/22-AOS2174]. The \CRANpkg{gips} package searches for the cyclic subgroup with the highest posterior probability (MAP) and can also return posterior weights for the groups considered [@JSSv112i07]. By default, \CRANpkg{gipsDA} uses exhaustive search for $p\le 10$ and Metropolis--Hastings search for larger $p$. Multi-sample Bayesian selection over several covariance matrices that share one permutation structure is also available in \CRANpkg{gips} (version $\ge 1.3.0$).
 
 ## Models in \CRANpkg{gipsDA}
 
-The package wraps the classical LDA and QDA rules around covariance estimators obtained from \CRANpkg{gips}. In each case one (i) forms the relevant empirical covariance matrix or matrices, (ii) selects a cyclic permutation structure by MAP estimation or by posterior-weighted averaging, and (iii) replaces the empirical matrix by its projection onto the corresponding invariant cone. The multi-sample selection formerly developed as a separate `gipsmult` backend is now part of \CRANpkg{gips}; \CRANpkg{gipsDA} only consumes that interface when a joint symmetry across classes is required.
+All three classifiers use \CRANpkg{gips} to estimate covariance matrices for the LDA or QDA decision rule. Each classifier computes sample covariances from the training data. With `MAP = TRUE`, it projects each matrix onto the space defined by the selected symmetry. With `MAP = FALSE`, it averages the projected matrices using the posterior weights of the retained groups.
 
 Three classifiers are provided.
 
-* **`gipslda()`** follows LDA: class-specific sample covariances are first pooled into one matrix and then projected under a single shared permutation structure. Pooling may use the classical unbiased estimator $\sum_g(n_g-1)S_g/(n-m)$ (the default) or a size-weighted average $\sum_g n_g S_g/n$; this choice concerns how class covariances are combined *before* projection and should not be confused with posterior averaging over permutations. The projected matrix is then used as the common $\boldsymbol{\Sigma}$ in the LDA decision rule.
+* **`gipslda()`** fits one covariance matrix for all classes. It subtracts the class means and scales each feature by the standard deviation of its residuals across all classes. Let $S_g$ denote the sample covariance of these standardized residuals in class $g$, and $n_g$ its size. The default estimator combines the $m$ classes as $\sum_{g=1}^m(n_g-1)S_g/(n-m)$, where $n=\sum_g n_g$. The classifier learns the symmetry on this standardized scale and uses the resulting covariance estimate, after projection and regularization, in the LDA rule.
 * **`gipsqda()`** follows QDA most closely: \CRANpkg{gips} is applied independently within each class, so every class may receive its own covariance estimate and its own symmetry. This is the most flexible of the three models.
 * **`gipsmultqda()`** keeps class-specific covariances, as in QDA, but estimates one permutation structure jointly from all classes through the multi-sample interface of \CRANpkg{gips}. Classes may therefore differ in scale while sharing a common pattern of feature exchangeability.
 
-In terms of model nesting, `gipsqda()` is the least constrained, `gipslda()` the most constrained, and `gipsmultqda()` occupies the intermediate regime of heteroscedastic covariances with a common symmetry. Practical fitting options shared by all three functions---brute-force versus Metropolis--Hastings search, MAP versus posterior averaging over symmetries, and related controls---are described in the next section.
+Figure \@ref(fig:model-hierarchy) summarizes what the classifiers share across classes. Allowing separate covariance matrices with a common symmetry places `gipsmultqda()` between `gipslda()` and `gipsqda()`.
+
+```{r model-hierarchy, out.width="85%", fig.align="center", fig.pos="!h", fig.cap="Covariance assumptions in classical and symmetry-based discriminant analysis.", fig.alt="QDA is the outer region. Within it, gipsQDA contains gipsMultQDA, which contains gipsLDA. The LDA region also contains gipsLDA."}
+knitr::include_graphics("figures/models_hierarchy.png")
+```
+
+Practical fitting options shared by all three functions---brute-force versus Metropolis--Hastings search, MAP versus posterior averaging over symmetries, and related controls---are described in the next section.
 
 # Implementation
 
-\pkg{ToOoOlTiPs} is a packages for customizing tooltips in interactive graphics, it features these possibilities.
+Use `optimizer = "BF"` to enumerate the candidate groups or `optimizer = "MH"` to explore them by Metropolis--Hastings. For the latter, use `max_iter` to specify the search budget. The `MAP` argument controls whether the fit uses a single group or averages projections. With Metropolis--Hastings, only visited groups contribute to that average.
+
+## A short usage example
+
+We use the four measurements in the `iris` data to predict species. We sample 35 flowers from each species for training and keep the remaining 15 per species for testing. With four predictors, we can search all cyclic groups.
+
+```{r iris-fit, echo=TRUE}
+library(gipsDA)
+
+by_species <- split(seq_len(nrow(iris)), iris$Species)
+train_id <- unlist(lapply(by_species, sample, 35), use.names = FALSE)
+train <- iris[train_id, ]
+test <- iris[-train_id, ]
+
+fit <- gipslda(Species ~ ., data = train, optimizer = "BF", MAP = TRUE)
+fit$selected_map_permutation
+```
+
+The selected permutation `(13)(24)` exchanges sepal length with petal length and sepal width with petal width simultaneously. It acts on the covariance of the standardized within-class residuals.
+
+```{r iris-predict, echo=TRUE}
+pred <- predict(fit, newdata = test, method = "plug-in")
+table(Observed = test$Species, Predicted = pred$class)
+```
+
+Rows correspond to observed species and columns to predictions. On this split, the classifier assigns one *versicolor* flower to *virginica* and correctly classifies the other 44 flowers.
 
 # Exemplary Applications
 

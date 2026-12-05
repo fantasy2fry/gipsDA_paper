@@ -9,6 +9,27 @@ library(palmerpenguins)
 library(kableExtra)
 
 
+## ----model-hierarchy, out.width="85%", fig.align="center", fig.pos="!h", fig.cap="Covariance assumptions in classical and symmetry-based discriminant analysis.", fig.alt="QDA is the outer region. Within it, gipsQDA contains gipsMultQDA, which contains gipsLDA. The LDA region also contains gipsLDA."----
+knitr::include_graphics("figures/models_hierarchy.png")
+
+
+## ----iris-fit, echo=TRUE------------------------------------------------------
+library(gipsDA)
+
+by_species <- split(seq_len(nrow(iris)), iris$Species)
+train_id <- unlist(lapply(by_species, sample, 35), use.names = FALSE)
+train <- iris[train_id, ]
+test <- iris[-train_id, ]
+
+fit <- gipslda(Species ~ ., data = train, optimizer = "BF", MAP = TRUE)
+fit$selected_map_permutation
+
+
+## ----iris-predict, echo=TRUE--------------------------------------------------
+pred <- predict(fit, newdata = test, method = "plug-in")
+table(Observed = test$Species, Predicted = pred$class)
+
+
 ## ----penguins-alison, out.width = "100%", out.height = "30%", fig.cap = "Artwork by \\@allison\\_horst", fig.alt="A picture of three different penguins with their species: Chinstrap, Gentoo, and Adelie. "----
 knitr::include_graphics("figures/penguins.png")
 
