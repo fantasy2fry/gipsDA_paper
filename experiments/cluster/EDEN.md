@@ -52,7 +52,7 @@ command -v conda || true
 
 The committed lockfile requires **R 4.6.1**. If the matching R is provided as a
 module, set `R_MODULE` to the exact module name. If installed privately, set
-`R_BIN` to the absolute directory containing `Rscript`. If no matching runtime
+`EDEN_R_BIN` to the absolute directory containing `Rscript`. If no matching runtime
 exists, install a user-space R with the administrator's recommended method or
 ask for the R module. For example, where micromamba and the exact conda-forge
 version are available, create a separate environment with `r-base=4.6.1`

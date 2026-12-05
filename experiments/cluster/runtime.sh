@@ -13,13 +13,13 @@ if [[ -n "${R_MODULE:-}" ]]; then
     type module >/dev/null 2>&1 || { echo 'Environment modules unavailable.' >&2; return 1; }
     module load "$R_MODULE" || return 1
 fi
-if [[ -n "${R_BIN:-}" ]]; then
-    [[ -x "$R_BIN/Rscript" ]] || {
-        echo "No Rscript in R_BIN=$R_BIN" >&2
+if [[ -n "${EDEN_R_BIN:-}" ]]; then
+    [[ -x "$EDEN_R_BIN/Rscript" ]] || {
+        echo "No Rscript in EDEN_R_BIN=$EDEN_R_BIN" >&2
         return 1
     }
 
-    _r_prefix="$(dirname "$R_BIN")"
+    _r_prefix="$(dirname "$EDEN_R_BIN")"
 
     # Activate the full Micromamba environment when applicable.
     if [[ -d "$_r_prefix/conda-meta" ]]; then
@@ -52,11 +52,11 @@ if [[ -n "${R_BIN:-}" ]]; then
         unset _mamba _hook _nounset
     fi
 
-    export PATH="$R_BIN:$PATH"
+    export PATH="$EDEN_R_BIN:$PATH"
 
     unset _r_prefix
 fi
-command -v Rscript >/dev/null || { echo 'Rscript unavailable: configure R_MODULE or R_BIN.' >&2; return 1; }
+command -v Rscript >/dev/null || { echo 'Rscript unavailable: configure R_MODULE or EDEN_R_BIN.' >&2; return 1; }
 # Use the project autoloader even if the submitting shell had another R project.
 unset R_LIBS R_LIBS_USER R_LIBS_SITE R_PROFILE_USER
 export RENV_PROJECT="$EXPERIMENT_ROOT"
