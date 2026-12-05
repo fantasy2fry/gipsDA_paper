@@ -104,6 +104,13 @@ class_counts <- function(n_per_class, n_classes, regime, seed) {
     idx <- order(allocation - floor(allocation), decreasing = TRUE)
     counts[idx[seq_len(remaining)]] <- counts[idx[seq_len(remaining)]] + 1L
   }
+  # At the smallest binary training size, integer rounding can yield (3,3).
+  # Transfer one observation from the lowest to highest weight when possible.
+  if (n_per_class > 2L && all(counts == n_per_class)) {
+    counts[which.min(weights)] <- counts[which.min(weights)] - 1L
+    counts[which.max(weights)] <- counts[which.max(weights)] + 1L
+  }
   stopifnot(sum(counts) == n_per_class * n_classes, all(counts >= 2L))
+  if (n_per_class > 2L) stopifnot(length(unique(counts)) > 1L)
   as.integer(counts)
 }
