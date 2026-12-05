@@ -16,6 +16,7 @@ knitr::include_graphics("figures/models_hierarchy.png")
 ## ----iris-fit, echo=TRUE------------------------------------------------------
 library(gipsDA)
 
+set.seed(2026)
 by_species <- split(seq_len(nrow(iris)), iris$Species)
 train_id <- unlist(lapply(by_species, sample, 35), use.names = FALSE)
 train <- iris[train_id, ]

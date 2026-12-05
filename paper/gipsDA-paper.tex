@@ -138,6 +138,7 @@ We use the four measurements in the \texttt{iris} data to predict species. We sa
 \begin{verbatim}
 library(gipsDA)
 
+set.seed(2026)
 by_species <- split(seq_len(nrow(iris)), iris$Species)
 train_id <- unlist(lapply(by_species, sample, 35), use.names = FALSE)
 train <- iris[train_id, ]
@@ -162,7 +163,7 @@ table(Observed = test$Species, Predicted = pred$class)
 #>             Predicted
 #> Observed     setosa versicolor virginica
 #>   setosa         15          0         0
-#>   versicolor      0         15         0
+#>   versicolor      0         14         1
 #>   virginica       0          0        15
 \end{verbatim}
 
