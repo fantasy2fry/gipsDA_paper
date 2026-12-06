@@ -31,6 +31,17 @@ if [[ "$profile" == eden_check ]]; then
 fi
 # One R parent process, forking at most one worker per allocated CPU.
 Rscript scripts/run_simulation.R "$profile" "$workers" "$run_id"
+
+# Distributed shards are aggregated only after merging.
+if [[ "${GIPS_SHARD_COUNT:-1}" != "1" ]]; then
+    printf 'Shard %s/%s completed at %s\n' \
+        "$GIPS_SHARD_INDEX" \
+        "$GIPS_SHARD_COUNT" \
+        "$(date -Is)"
+
+    exit 0
+fi
+
 Rscript scripts/aggregate_results.R "$run_id"
 # The existing aggregator accepts partial results. A successful Slurm job must not.
 Rscript -e 'a <- commandArgs(TRUE); d <- file.path("results", "runs", a[1]); m <- readRDS(file.path(d,"manifest.rds")); x <- readRDS(file.path(d,"results.rds")); stopifnot(nrow(x) == nrow(m$signature$design$tasks)*10L, !anyDuplicated(x[c("task_id","model")])); cat("Complete campaign:",nrow(x),"model results\n")' "$run_id"

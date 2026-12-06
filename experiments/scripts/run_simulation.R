@@ -51,5 +51,62 @@ tryCatch({
   message("DGPs: ", nrow(design$dgps),
           " | blocks: ", nrow(design$blocks),
           " | fits: ", nrow(design$tasks) * nrow(get_model_specs()))
+  # Optional distributed execution across Slurm jobs.
+  shard_count <- as.integer(
+    Sys.getenv("GIPS_SHARD_COUNT", "1")
+  )
+
+  shard_index <- as.integer(
+    Sys.getenv("GIPS_SHARD_INDEX", "1")
+  )
+
+  stopifnot(
+    !is.na(shard_count),
+    !is.na(shard_index),
+    shard_count >= 1L,
+    shard_index >= 1L,
+    shard_index <= shard_count
+  )
+
+  if (shard_count > 1L) {
+
+    stopifnot(
+      endsWith(run_id, paste0("-s", shard_index))
+    )
+
+    # Partition only AFTER generating the complete design.
+    # Rotate assignments across DGP repetitions.
+    assignment <- (
+      design$dgps$dgp_id +
+        design$dgps$dgp_rep - 2L
+    ) %% shard_count + 1L
+
+    selected <- design$dgps$dgp_id[
+      assignment == shard_index
+    ]
+
+    design$dgps <- design$dgps[
+      design$dgps$dgp_id %in% selected, ,
+      drop = FALSE
+    ]
+
+    design$blocks <- design$blocks[
+      design$blocks$dgp_id %in% selected, ,
+      drop = FALSE
+    ]
+
+    design$tasks <- design$tasks[
+      design$tasks$dgp_id %in% selected, ,
+      drop = FALSE
+    ]
+
+    message(
+      "Shard: ", shard_index, "/", shard_count,
+      " | DGPs: ", nrow(design$dgps),
+      " | Blocks: ", nrow(design$blocks),
+      " | Fits: ", nrow(design$tasks) * 10L
+    )
+  }
+
   run_campaign(design, config, run_dir, workers)
 }, finally = unlink(run_lock, recursive = TRUE))
