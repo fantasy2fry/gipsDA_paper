@@ -2,9 +2,9 @@
 
 This directory contains a reproducible Monte Carlo benchmark for the `gipsDA` R package. It evaluates Gaussian discriminant classifiers that exploit permutation symmetries in covariance matrices against the modified classical LDA and QDA baselines used in the original engineering thesis. The simulation pipeline is deliberately separate from manuscript preparation, plotting, and statistical inference.
 
-**Current scope:** synthetic Gaussian data, ten classifiers, five covariance scenarios, paired evaluation, balanced and imbalanced training samples, calibrated Bayes difficulty, runtime and failure diagnostics, and resumable CPU-only execution on a local computer or across multiple Eden nodes using deterministic DGP-level sharding.
+**Current scope:** synthetic Gaussian data, ten classifiers, five covariance scenarios, paired evaluation, balanced and imbalanced training samples, calibrated Bayes difficulty, runtime and failure diagnostics, resumable CPU-only execution on a local computer or across multiple Eden nodes using deterministic DGP-level sharding, a separate WDBC benchmark, and exploratory paired statistical analysis.
 
-**Status (2026-12-06):** the synthetic pipeline and single-node Eden deployment have been validated end to end. The reduced full-factorial Eden test completed all 7,920 model evaluations with status `ok`; a second benchmark on 32 CPUs also completed successfully. The publication configuration is now 20 independent DGPs per base configuration, three inner replications and eight training sizes. The main campaign (1,900,800 planned model result rows) has been submitted as two disjoint shards. At the last reported scheduler snapshot, shard 1 was running and shard 2 was pending. Distributed execution is implemented, but successful completion, merging and aggregation of the full campaign have not yet been verified. Formal statistical analysis, publication figures and the Breast Cancer Wisconsin Diagnostic experiment remain separate next steps. Do not interpret pilot results or scheduler progress as final scientific findings.
+**Status (2026-12-06):** the two-shard synthetic campaign `arxiv-v1-eden` completed, merged, aggregated and transferred to the local machine. All 1,900,800 model rows (3,960 DGPs; 190,080 tasks) have status `ok`. The Breast Cancer Wisconsin Diagnostic campaign `breast-full-v1` completed all 2,400 evaluations successfully. The exploratory analysis and PNG generation have been executed; exported tables and 42 PNGs have been reviewed. See [RESULTS.md](RESULTS.md) for results, limitations and manuscript text, [ANALYSIS.md](ANALYSIS.md) for inference and plotting, and [BREAST.md](BREAST.md) for the real-data protocol. Final coauthor review and archival of raw inputs remain necessary. No confirmatory significance is claimed.
 
 ## 1. Research objectives
 
@@ -24,6 +24,16 @@ The five scenario labels describe the **data-generating mechanism**, not the fit
 ```text
 experiments/
 ├── README.md                     # This document: scientific and technical contract
+├── RESULTS.md                    # Completed empirical results and handover
+├── BREAST.md                     # WDBC protocol and execution
+├── ANALYSIS.md                   # Analysis estimands and plotting
+├── analysis/
+│   ├── common.R                  # Shared validation and statistics
+│   ├── synthetic.R               # DGP-level analysis
+│   └── breast.R                  # Descriptive split-level analysis
+├── data/
+│   ├── WDBC.md                   # Dataset source and documentation
+│   └── wdbc.data                 # UCI input (download if absent)
 ├── .Rprofile                     # Activates renv automatically
 ├── renv.lock                     # Locked R/package versions
 ├── renv/                         # renv activation and settings; local library ignored
@@ -45,7 +55,8 @@ experiments/
 │   ├── quick.R                   # Small local execution test
 │   ├── pilot.R                   # Reduced scientific/integration pilot
 │   ├── eden_check.R              # Full-factorial, reduced-repetition cluster test
-│   └── arxiv_v1.R                # Main publication configuration
+│   ├── arxiv_v1.R                # Main publication configuration
+│   └── breast.R                  # WDBC configuration
 ├── scripts/
 │   ├── smoke_test.R              # Basic classifier/API smoke tests
 │   ├── test_dgp.R                # DGP, oracle and mean-scaling tests
@@ -53,7 +64,14 @@ experiments/
 │   ├── test_design.R             # Design, class counts and deterministic seeds
 │   ├── run_simulation.R          # CLI entry point for a synthetic campaign
 │   ├── merge_shards.R            # Validate and merge disjoint shard outputs
-│   └── aggregate_results.R       # Validate and combine checkpoint rows
+│   ├── aggregate_results.R       # Validate and combine checkpoint rows
+│   ├── breast_design.R           # WDBC loading and nested splits
+│   ├── run_breast.R              # WDBC runner
+│   ├── test_breast_design.R      # WDBC design tests
+│   ├── analyze_synthetic.R       # Synthetic tables
+│   ├── analyze_breast.R          # WDBC tables
+│   ├── test_analysis.R           # Analysis tests
+│   └── replot_results.R          # All PNG plots from saved tables
 ├── cluster/
 │   ├── EDEN.md                   # Cluster-specific operational guide
 │   ├── .env.example              # Local configuration template
@@ -66,7 +84,9 @@ experiments/
 │       ├── setup.sbatch          # Restore renv on a compute node
 │       └── run.sbatch            # Validate and simulate; aggregate unsharded runs
 └── results/
-    └── runs/                     # Generated output; ignored by Git
+    ├── runs/                     # Synthetic raw results
+    ├── real_data/                # WDBC raw results
+    └── analysis/                 # Derived tables and PNG figures; generated
 ```
 
 All commands in this document are run from `experiments/`, unless explicitly stated otherwise. The implementation uses sourced R files, not a separately installed experiment package.
@@ -193,7 +213,7 @@ The main target is 0.85, with an absolute tolerance of 0.01 and 2,000 calibratio
 
 For heteroscedastic scenarios, classes can be distinguishable from covariance differences alone, even as `alpha` tends to zero. Consequently, reducing mean separation cannot always reduce Bayes accuracy to the desired target. A finite search on a finite calibration sample may also miss a reachable target; `target_not_reached` is not a mathematical proof of impossibility.
 
-Keep these DGPs and report their achieved calibration/test oracle accuracies. Do not silently discard or regenerate them: this would condition the study on the generated covariance structures. A sensitivity analysis restricted to successful calibration is planned. Model failures and calibration failures are distinct.
+Keep these DGPs and report their achieved calibration/test oracle accuracies. Do not silently discard or regenerate them: this would condition the study on the generated covariance structures. A sensitivity analysis restricted to successful calibration has been completed; see RESULTS.md. Model failures and calibration failures are distinct.
 
 The paired local pilot comparing covariance and mean scaling (20 DGPs, 2,400 model evaluations each) found a maximum absolute difference of zero in test oracle accuracy, identical LDA metrics up to numerical precision and scale-sensitive QDA results. Both had 16 successful calibrations and four unattained targets. Mean scaling was retained for its methodological rationale, not because of favorable benchmark rankings. This is a pilot diagnostic, not a final inference about scale robustness. The broader Eden test with an independent test-only seed obtained 188/198 successful calibrations.
 
@@ -501,13 +521,13 @@ GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=2 \
   bash cluster/submit.sh 24:00:00 arxiv_v1 32 96G arxiv-v1-eden-s2
 ```
 
-The second pending job was subsequently changed from 32 to 24 CPUs while retaining the 24-hour time limit and 96 GiB memory request. At the last supplied scheduler snapshot, the allocations were:
+The second pending job was subsequently changed from 32 to 24 CPUs while retaining the 24-hour time limit and 96 GiB memory request. The final requested resources and completed output counts were:
 
-| Shard | Slurm job ID | Requested CPUs | Requested RAM | Time limit | Planned model rows | Last reported state |
+| Shard | Slurm job ID | Requested CPUs | Requested RAM | Time limit | Model rows | Output state |
 |---|---:|---:|---:|---:|---:|---|
-| `arxiv-v1-eden-s1` | 2055156 | 32 | 96 GiB | 24 h | 950,400 | Running on `stud-1` |
-| `arxiv-v1-eden-s2` | 2055157 | 24 | 96 GiB | 24 h | 950,400 | Pending (`Priority`) |
-| Total | — | 56 if concurrent | 192 GiB if concurrent | Per job | 1,900,800 | Not yet complete |
+| `arxiv-v1-eden-s1` | 2055156 | 32 | 96 GiB | 24 h | 950,400 | Complete |
+| `arxiv-v1-eden-s2` | 2055157 | 24 | 96 GiB | 24 h | 950,400 | Complete |
+| Total | — | 56 if concurrent | 192 GiB if concurrent | Per job | 1,900,800 | Complete and merged |
 
 `submit.sh` takes `TIME PROFILE CPUS MEM [RUN_ID]`, requests one node and one Slurm task, and exports the environment (including shard variables). `run.sbatch` reads `SLURM_CPUS_PER_TASK` to determine the worker count. Numerical library thread counts are constrained to one per process. Changes to a pending job's CPU allocation do not alter its scientific assignment or seed schedule. The batch job remains active if the SSH session is disconnected.
 
@@ -584,7 +604,7 @@ The measured end-to-end speedup from eight to 32 CPUs is `1124 / 345 = 3.26`, or
 
 Each publication shard has 950,400 model rows, 120 times the validation run's fit count. A crude fit-count extrapolation from the 32-CPU benchmark is `345 * 120 = 41,400 seconds` (11.5 hours) for one 32-CPU shard, and `11.5 * 32 / 24 = 15.33 hours` for one 24-CPU shard if throughput scales linearly. The latter is not a measured benchmark. Two concurrently running 32-CPU shards would therefore have an illustrative compute makespan of 11.5 hours; with the current 32/24-CPU requests, it is about 15 hours 20 minutes if both start together. With a delayed start, campaign completion is determined by the later-finishing shard plus merge and aggregation time. Actual performance depends on calibration amortization, model mix, learning-curve sizes, storage, hardware, scheduling and scaling; these estimates are not delivery guarantees.
 
-The full campaign creates 63,360 block files and 3,960 DGP files (67,320 files plus metadata). Check both byte and file-count quota and allow headroom (at least about 75,000 additional files for execution if hard links work at merge time). If the merger falls back to copying all files, temporary extra file-count usage can be of the same order as the full run. The CSV size extrapolates from the 8-CPU test to roughly 0.9 GiB (actual size depends on field lengths and diagnostics). The 96 GiB per-shard memory requests provide headroom; more memory does not imply faster CPU fitting. Full-scale merge and aggregation have not yet been validated at this volume.
+The full campaign creates 63,360 block files and 3,960 DGP files (67,320 files plus metadata). Check both byte and file-count quota and allow headroom (at least about 75,000 additional files for execution if hard links work at merge time). If the merger falls back to copying all files, temporary extra file-count usage can be of the same order as the full run. The CSV size extrapolates from the 8-CPU test to roughly 0.9 GiB (actual size depends on field lengths and diagnostics). The 96 GiB per-shard memory requests provide headroom; more memory does not imply faster CPU fitting. Full-scale merge and aggregation succeeded at this volume. The transferred CSV was 833,188,644 bytes and compressed RDS 48,658,597 bytes. Actual production job durations must be recovered from the original Slurm accounting/logs; the benchmark extrapolations above are not measured production times.
 
 ### 10.5 Merge, aggregate, collect and archive
 
@@ -648,10 +668,10 @@ The comparison below refers to the engineering-thesis repository at [commit `1c8
 | Test sample | Nominal 1,000 observations total, divided among classes by flooring | 500 test observations per class, balanced; common within a task and reused across size/regime for the same DGP/replication. |
 | Metrics | Accuracy and pROC multiclass AUC; no oracle gap or log-loss in the inspected utility | Accuracy, rank-based Hand–Till AUC, log-loss, empirical oracle accuracy/gap, fit and prediction time. Explicit posterior validation. |
 | Failure policy | Fit/prediction failures returned zero accuracy and zero AUC in the inspected synthetic utility | Distinguishes unavailable metrics from zero performance; preserves zero-penalized accuracy for robustness reporting, logs errors/warnings and success flags. No zero imputation for AUC/log-loss. |
-| Statistical tests | Thesis text describes signed-rank testing; `wilcoxon_test()` calls `wilcox.test(..., alternative="less", exact=FALSE)` without `paired=TRUE`, and synthetic samples were not paired | Design supports paired comparisons. Planned inference uses within-task differences summarized at independent DGP level. Formal inferential scripts are not implemented yet; do not claim that a paired test has already been run. |
+| Statistical tests | Thesis text describes signed-rank testing; `wilcoxon_test()` calls `wilcox.test(..., alternative="less", exact=FALSE)` without `paired=TRUE`, and synthetic samples were not paired | Paired within-task differences summarized at independent DGP level; exploratory signed-rank tests and Holm correction are implemented and executed. None of the 41,184 accuracy cell tests survives global Holm adjustment. See RESULTS.md. |
 | Runtime | Parallel jobs and plotting/summary objects produced together | Explicit fit/prediction timing, modular aggregation, separate analysis, checkpointed DGP/block execution and CPU-only Slurm support with deterministic multi-node sharding. Sharding changes execution, not the statistical design. |
 | Reproducibility | Master seed and saved plot/population/test objects | Explicit seed schedule, locked versions, manifest with code/environment fingerprints, saved DGPs and model-level records; deterministic job scheduling semantics. |
-| Real data | Several datasets; Breast Cancer script already used 30 predictors after dropping ID, without RF selection | Only Breast Cancer Wisconsin Diagnostic planned for v1, no RF feature selection. Other real datasets and expanded competitors are deferred. The new real-data script is not implemented yet. |
+| Real data | Several datasets; Breast Cancer script already used 30 predictors after dropping ID, without RF selection | Only Breast Cancer Wisconsin Diagnostic evaluated for v1, no RF feature selection. Thirty stratified holdout splits with nested training subsets, all ten models, 2,400 successful evaluations. Other real datasets and expanded competitors are deferred. |
 
 ### 11.1 Why the hierarchy matters
 
@@ -659,19 +679,26 @@ The new pairing and independent DGPs are the most consequential changes. They ad
 
 The revised study is not a literal numerical replication of the thesis. In addition to code fixes, it changes the calibration target, test size, sample-size grid, priors, hierarchy and failure handling. Differences between old and new reported scores cannot be attributed to one change without a controlled ablation. The covariance-versus-mean-scaling pilot is one such controlled diagnostic.
 
-## 12. Planned statistical analysis and manuscript deliverables
+## 12. Completed statistical analysis and manuscript deliverables
 
-**This section is an analysis plan, not implemented inference.** `aggregate_results.R` currently validates and summarizes raw model rows; it does not run publication hypothesis tests or generate final figures.
+See [ANALYSIS.md](ANALYSIS.md) for the analysis contract and [RESULTS.md](RESULTS.md) for the numerical findings, interpretation and proposed manuscript figures. `aggregate_results.R` combines raw model rows; the separate analysis scripts validate the complete task/model grid, compute tables and do not refit classifiers.
 
-Recommended analysis workflow:
+From `experiments/`:
 
-1. Verify complete task/model coverage, count calibration statuses, report fit/prediction/full-metric success rates, and inspect warnings and errors by scenario, dimension, class count and size.
-2. Plot learning curves of accuracy, oracle gap, AUC and log-loss. Compare fit/prediction time and success rates. State how factor levels and DGPs are weighted when pooling; do not accidentally overweight a scenario because it has more permutation-factor levels.
-3. Compute paired contrasts by joining model results on `task_id` within a campaign. For conditional performance comparisons, use common-success pairs and report their denominator. Penalized accuracy gives a complementary all-attempt estimand.
-4. For fixed configuration, size and regime, average paired inner-replication differences **within DGP** first; use the resulting independent DGP-level differences for paired inference/intervals. A paired Wilcoxon signed-rank test (`paired = TRUE` on aligned DGP-level model summaries), or an appropriate DGP-level/hierarchical bootstrap, can be used if the assumptions and estimand are appropriate. Do not treat 60 inner tasks, ten models, or repeated test cases as independent DGPs. With 20 independent DGPs per configuration, emphasize uncertainty/effect sizes rather than relying on significance alone.
-5. Prespecify primary contrasts and a multiplicity policy before testing large families of comparisons. Prioritize symmetry vs baseline, shared vs class-specific symmetry, MAP vs averaging, and WA vs classical gipsLDA under imbalance. Distinguish descriptive exploratory plots from confirmatory analysis.
-6. Retain unattained calibration cases in the main analysis, report achieved oracle accuracy, and repeat relevant comparisons as a sensitivity analysis on successfully calibrated DGPs. Do not silently filter inconvenient results.
-7. Complete the real-data experiment separately. The planned Breast Cancer Wisconsin Diagnostic study should use shared stratified splits, remove the identifier, avoid random-forest feature selection, document any preprocessing fitted only on training data, and specify prior handling and training-size protocol. These design details are not yet finalized. Repeated splits of a single observed dataset are not independent population replicates; interpret their uncertainty accordingly.
+```bash
+Rscript scripts/test_analysis.R
+Rscript scripts/analyze_synthetic.R arxiv-v1-eden
+Rscript scripts/analyze_breast.R breast-full-v1
+Rscript scripts/replot_results.R
+```
+
+All visualization code is in `scripts/replot_results.R`. The 42 PNG figures (300 DPI) are generated from saved CSV tables; both all-model and family-specific views are available. No simulation or inferential recomputation is needed to replot. Do not treat equally spaced design-grid positions as a continuous numerical x-axis.
+
+The main synthetic analysis retains all DGPs and reports both design-weighted and equal-scenario means. Paired differences are formed on common-valid tasks and averaged within DGP before inference. Fixed-cell tests use two-sided signed-rank tests on DGP differences; global Holm correction over 41,184 accuracy tests yields no rejections. Scenario-level approximate 95% intervals are pointwise, not simultaneous. The analysis is exploratory because aggregate results were inspected before finalizing the analysis implementation. Do not redefine multiplicity families to claim confirmatory findings. The calibrated-only sensitivity analysis excludes 197 DGPs, including one complete classical QDA factorial cell; intervals are suppressed where full cell coverage is missing.
+
+The WDBC experiment is documented in [BREAST.md](BREAST.md). It uses 30 stratified holdout splits, nested total training sizes 20–150, raw features without ID, explicit empirical training priors and MH budget 1,500. Repeated splits of the same dataset are not independent population replicates; paired differences and quantiles are descriptive. No oracle or naive independent-population tests are used for WDBC.
+
+The result archive contains 19 CSV tables, two TeX snippets, two analysis metadata files and 42 PNGs. Preserve source, raw result files, manifests, design CSVs, session information, job logs and checkpoint/DGP archive. Share derived results separately from Git. Actual production job durations and independent rerunning of the analysis tests are still to be confirmed from local logs. Manuscript wording and figure selection require coauthor review.
 
 ## 13. Known limitations and development rules
 
@@ -683,9 +710,9 @@ Recommended analysis workflow:
 - The weighted-average and classical LDA estimators coincide for balanced class counts; do not claim independent evidence from duplicated balanced predictions. Under imbalanced counts they can differ.
 - Timings depend on the runtime, BLAS, optimizer, CPU allocation and storage. Do not combine laptop and Eden wall-clock measurements as if they were measured on one machine.
 - Manifest checks improve reproducibility but do not guarantee bitwise equality across operating systems, hardware and native libraries. The cluster test demonstrates functional correctness, not a formal numerical equivalence proof.
-- The full-scale distributed merge, aggregation, storage and runtime estimates remain unvalidated until the main campaign is completed. Check quota and preserve the original full manifest and per-shard logs. The current runner does not implement automatic restart after timeout, per-shard progress denominators, or automatic verification of shard count/index on resume beyond the run-ID suffix and full manifest. Keep the original shard assignment and do not mix outputs from incompatible configurations.
+- The full-scale distributed merge and aggregation succeeded; measured production job accounting remains to be archived. Check quota and preserve the original full manifest and per-shard logs. The current runner does not implement automatic restart after timeout, per-shard progress denominators, or automatic verification of shard count/index on resume beyond the run-ID suffix and full manifest. Keep the original shard assignment and do not mix outputs from incompatible configurations.
 - Scheduler priority/backfill can delay one shard independently of the other. CPU fit timings are measured under the actual hardware and load; a pending job's predicted start and elapsed-time extrapolations are not guarantees.
-- No final analysis/plotting or real-data implementation currently exists in this directory. When extending it, keep changes outside the source-fingerprinted simulation files during an active run, or work in a separate checkout. Document new methods, output schemas and tests before using them in the paper.
+- The analysis is exploratory, its pointwise intervals are not simultaneous, and the WDBC experiment is limited to one dataset. When extending the study, keep changes outside the source-fingerprinted simulation files during an active run, or work in a separate checkout. Document new methods, output schemas and tests before using them in the paper.
 
 ## 14. Quick context for collaborators and LLM-assisted development
 
@@ -716,4 +743,3 @@ Useful code locations in the original thesis:
 - [Historical Breast Cancer experiment](https://github.com/AntoniKingston/gipsDAInzynierka/blob/1c896c5aec0837a43a1b10370cf53aad27f4c3cd/manual_tests/models/test_models_breast.R)
 - [gipsDA package source](https://github.com/AntoniKingston/gipsDA)
 - [arXiv v1 experiments branch](https://github.com/fantasy2fry/gipsDA_paper/tree/experiments/arxiv-v1/experiments)
-

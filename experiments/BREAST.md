@@ -84,6 +84,4 @@ inference method would be a separate analysis decision.
 
 ## Validation status
 
-The new scripts were prepared against the existing evaluator interfaces. The
-R runtime and gipsDA models must be tested in the project's actual environment;
-this add-on has not been executed end to end by its authoring environment.
+The full `breast-full-v1` run completed locally with eight workers in 175.51 seconds, saving all 2,400 model rows with status `ok`. Its analysis tables and PNG figures have been generated and reviewed; see [RESULTS.md](RESULTS.md). Preserve the original raw input, manifest and run log.
