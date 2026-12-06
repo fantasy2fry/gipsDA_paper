@@ -37,7 +37,7 @@ config <- list(
   # Monte Carlo design
   # ==========================================================
 
-  n_dgp = 10L,
+  n_dgp = 15L,
 
   n_reps = 3L,
 
