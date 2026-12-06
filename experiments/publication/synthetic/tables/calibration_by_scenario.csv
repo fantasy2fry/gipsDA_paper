@@ -1,0 +1,11 @@
+"scenario","calibration_status","Freq"
+"gipslda","ok",1080
+"gipsmultqda","ok",1032
+"gipsqda","ok",999
+"lda","ok",360
+"qda","ok",292
+"gipslda","target_not_reached",0
+"gipsmultqda","target_not_reached",48
+"gipsqda","target_not_reached",81
+"lda","target_not_reached",0
+"qda","target_not_reached",68

@@ -743,3 +743,13 @@ Useful code locations in the original thesis:
 - [Historical Breast Cancer experiment](https://github.com/AntoniKingston/gipsDAInzynierka/blob/1c896c5aec0837a43a1b10370cf53aad27f4c3cd/manual_tests/models/test_models_breast.R)
 - [gipsDA package source](https://github.com/AntoniKingston/gipsDA)
 - [arXiv v1 experiments branch](https://github.com/fantasy2fry/gipsDA_paper/tree/experiments/arxiv-v1/experiments)
+
+## 15. Final publication materials
+
+The final experimental figures and statistical tables are available
+in the [publication directory](publication/README.md).
+
+See [RESULTS.md](RESULTS.md) for the scientific interpretation
+of the completed empirical evaluation.
+
+Complete model-level CSV and RDS results are distributed separately.
