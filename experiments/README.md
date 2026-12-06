@@ -2,9 +2,9 @@
 
 This directory contains a reproducible Monte Carlo benchmark for the `gipsDA` R package. It evaluates Gaussian discriminant classifiers that exploit permutation symmetries in covariance matrices against the modified classical LDA and QDA baselines used in the original engineering thesis. The simulation pipeline is deliberately separate from manuscript preparation, plotting, and statistical inference.
 
-**Current scope:** synthetic Gaussian data, ten classifiers, five covariance scenarios, paired evaluation, balanced and imbalanced training samples, calibrated Bayes difficulty, runtime and failure diagnostics, resumable execution on a local computer or the Eden CPU cluster.
+**Current scope:** synthetic Gaussian data, ten classifiers, five covariance scenarios, paired evaluation, balanced and imbalanced training samples, calibrated Bayes difficulty, runtime and failure diagnostics, and resumable CPU-only execution on a local computer or across multiple Eden nodes using deterministic DGP-level sharding.
 
-**Status (2026-12-06):** the synthetic pipeline and Eden deployment have been validated end to end. The reduced full-factorial Eden test completed all 7,920 model evaluations with status `ok`. The main publication campaign, formal statistical analysis, publication figures and Breast Cancer Wisconsin Diagnostic experiment are separate next steps. Do not interpret pilot results as final scientific findings.
+**Status (2026-12-06):** the synthetic pipeline and single-node Eden deployment have been validated end to end. The reduced full-factorial Eden test completed all 7,920 model evaluations with status `ok`; a second benchmark on 32 CPUs also completed successfully. The publication configuration is now 20 independent DGPs per base configuration, three inner replications and eight training sizes. The main campaign (1,900,800 planned model result rows) has been submitted as two disjoint shards. At the last reported scheduler snapshot, shard 1 was running and shard 2 was pending. Distributed execution is implemented, but successful completion, merging and aggregation of the full campaign have not yet been verified. Formal statistical analysis, publication figures and the Breast Cancer Wisconsin Diagnostic experiment remain separate next steps. Do not interpret pilot results or scheduler progress as final scientific findings.
 
 ## 1. Research objectives
 
@@ -52,6 +52,7 @@ experiments/
 │   ├── test_evaluation.R         # Metrics, integration, reproducibility, failure handling
 │   ├── test_design.R             # Design, class counts and deterministic seeds
 │   ├── run_simulation.R          # CLI entry point for a synthetic campaign
+│   ├── merge_shards.R            # Validate and merge disjoint shard outputs
 │   └── aggregate_results.R       # Validate and combine checkpoint rows
 ├── cluster/
 │   ├── EDEN.md                   # Cluster-specific operational guide
@@ -63,7 +64,7 @@ experiments/
 │   ├── status.sh                 # Read-only progress and scheduler status
 │   └── slurm/
 │       ├── setup.sbatch          # Restore renv on a compute node
-│       └── run.sbatch            # Validate, simulate, aggregate, verify completeness
+│       └── run.sbatch            # Validate and simulate; aggregate unsharded runs
 └── results/
     └── runs/                     # Generated output; ignored by Git
 ```
@@ -74,7 +75,8 @@ All commands in this document are run from `experiments/`, unless explicitly sta
 config/<profile>.R
     └── make_design(config) -> DGP table + block table + task table + seeds
         └── prepare_run() -> immutable run manifest
-            └── run_campaign() -> one worker per active DGP
+            └── optional DGP-level shard selection (full manifest retained)
+                run_campaign() -> one worker per active DGP
                 ├── generate_dgp() -> calibrate_dgp() -> saved population
                 └── each unfinished (sample size, regime) block
                     └── each replication: run_replication()
@@ -82,7 +84,8 @@ config/<profile>.R
                         ├── oracle_accuracy()
                         └── evaluate_models() -> ten model rows
                     └── atomic checkpoint write
-            └── aggregate_results.R -> results.csv / results.rds
+            └── merge_shards.R (distributed runs only, after all shards finish)
+                └── aggregate_results.R -> results.csv / results.rds
 ```
 
 ## 3. Population model and data generation
@@ -228,7 +231,7 @@ The classical and weighted-average gipsLDA covariance estimators coincide algebr
 
 ### 6.1 Main publication configuration
 
-The deadline-oriented arXiv v1 grid below restores the original campaign size (rather than the optional expanded 20-DGP/10-size grid). **Apply these values to `config/arxiv_v1.R` before launching the publication run.** The checked-out R configuration, not this README, is the executable source of truth.
+The selected arXiv v1 grid uses 20 independent DGPs and three inner replications per configuration, with eight training sizes. It increases population-level replication relative to the earlier 10-DGP design while controlling runtime through distributed execution. The grid was selected for methodological coverage and computational budget, not to favor any classifier based on observed performance. The checked-out R configuration and saved manifest, not this README, are the executable source of truth. This is the configuration at commit [`b1d971f`](https://github.com/fantasy2fry/gipsDA_paper/commit/b1d971fca6c73f5f68f8d79540d9fafd7faf6815).
 
 | Parameter | Value |
 |---|---|
@@ -237,9 +240,9 @@ The deadline-oriented arXiv v1 grid below restores the original campaign size (r
 | `n_classes` | 2, 5, 10 |
 | `lambda_dist` | `exp`, `lnorm`, `chisq` |
 | `permutation_type` | `sparse_trans`, `dense_trans`, `full_cycle` (structured scenarios only) |
-| `n_dgp` | 10 independently generated DGPs per base configuration |
+| `n_dgp` | 20 independently generated DGPs per base configuration |
 | `n_reps` | 3 replications per DGP, size and regime |
-| `n_per_class` | 3, 5, 8, 12, 18, 25, 35, 50 |
+| `n_per_class` | 3, 5, 8, 10, 11, 25, 35, 50 |
 | `regimes` | `balanced`, `imbalanced` |
 | `n_test_per_class` | 500 |
 | `target_accuracy` | 0.85 |
@@ -251,12 +254,14 @@ The deadline-oriented arXiv v1 grid below restores the original campaign size (r
 The counts are derived as follows:
 
 - Base configurations: `2 * 3 * 3 * (3 * 3 + 2) = 198` (three structured scenarios each have three permutation levels; two classical scenarios have one).
-- DGPs: `198 * 10 = 1,980`.
-- Blocks: `1,980 * 8 * 2 = 31,680`.
-- Tasks: `31,680 * 3 = 95,040`.
-- Model result rows: `95,040 * 10 = 950,400`.
+- DGPs: `198 * 20 = 3,960`.
+- Blocks: `3,960 * 8 * 2 = 63,360`.
+- Tasks: `63,360 * 3 = 190,080`.
+- Model result rows: `190,080 * 10 = 1,900,800`.
 
-A DGP is a population realization (fixed means, covariance matrices, priors, and calibration). A **block** is one DGP at one training-size/regime combination, containing all inner replications. A **task** is one inner replication within a block, with ten model evaluations. Do not use the words DGP, task and model fit interchangeably. A configuration/size/regime has 30 tasks but only ten independent population realizations.
+Each DGP therefore contributes 16 blocks, 48 tasks and 480 model result rows. Each base configuration contributes 9,600 model rows over all its sizes, regimes and classifiers. With two shards, each has 1,980 DGPs, 31,680 blocks, 95,040 tasks and 950,400 model rows; sharding does not increase the scientific sample size.
+
+A DGP is a population realization (fixed means, covariance matrices, priors, and calibration). A **block** is one DGP at one training-size/regime combination, containing all inner replications. A **task** is one inner replication within a block, with ten model evaluations. Do not use the words DGP, task and model fit interchangeably. A configuration/size/regime has 60 tasks but only 20 independent population realizations. A particular classifier has 60 planned observations of each performance metric in that cell, subject to metric availability; these must not be treated as 60 independent DGPs.
 
 ### 6.2 Balanced and imbalanced training samples
 
@@ -269,7 +274,7 @@ The minimum of two observations per class supports sample covariance estimation 
 
 The test set is **always balanced**, with 500 observations per class (total `500*K`). The true population and fitted prior are always uniform. The imbalanced experiment therefore studies unequal training information across classes, not a changed population prior or prior-shift correction. This deliberately isolates covariance estimation effects from estimating class prevalence.
 
-For unregularized Gaussian class covariance estimates, rank is at most `min(p, n_k - 1)`. Small training samples therefore directly probe singular/ill-conditioned estimation regimes. The chosen learning-curve grid is per-class, not total sample size, and does not resolve every rank threshold explicitly.
+For unregularized Gaussian class covariance estimates, rank is at most `min(p, n_k - 1)`. Small training samples therefore directly probe singular/ill-conditioned estimation regimes. The chosen learning-curve grid is per-class, not total sample size. In the balanced design, it includes the transition from potentially singular to almost surely nonsingular unregularized class covariance estimates at `p=10` (`n=10` versus `n=11`), and brackets the corresponding `p=5` transition (`n=5` versus `n=8`; `n=6` is not included). This rank statement assumes continuous full-rank population covariances and refers to the ordinary within-class covariance before projection or regularization. Imbalanced classes have different individual thresholds.
 
 ### 6.3 Seed schedule and pairing
 
@@ -338,7 +343,7 @@ results/runs/<run_id>/
 └── results.rds                   # Same consolidated data, typed R representation
 ```
 
-The stable key for the aggregated model-level data within one campaign is `(task_id, model)`. Identifiers are campaign-local, not globally stable. For within-DGP analysis, use `dgp_id` and `replication_id`. `aggregate_results.R` checks expected task IDs, unique task/model keys and row counts; it can aggregate partial campaigns and warns if incomplete. The Slurm wrapper adds a completeness check so an incomplete campaign cannot be reported as a successful completed job. A complete row count is not evidence that every model fit succeeded: inspect `status` separately.
+The stable key for the aggregated model-level data within one campaign is `(task_id, model)`. Identifiers are campaign-local, not globally stable. For within-DGP analysis, use `dgp_id` and `replication_id`. `aggregate_results.R` checks expected task IDs, unique task/model keys and row counts; it can aggregate partial campaigns and warns if incomplete. For unsharded runs, the Slurm wrapper adds a completeness check so an incomplete campaign cannot be reported as a successful completed job. For distributed runs, the wrapper exits after the selected DGPs finish; campaign-wide completeness is checked after merging and aggregation. A complete row count is not evidence that every model fit succeeded: inspect `status` separately.
 
 ### 8.3 Result columns
 
@@ -354,6 +359,19 @@ The stable key for the aggregated model-level data within one campaign is `(task
 | Runtime and diagnostics | `fit_time_sec`, `predict_time_sec`, `fit_success`, `predict_success`, `metrics_success`, `status`, `error_message`, `warnings` |
 
 `psi` is the equivalent search parameter, **not an applied covariance multiplier** in current runs; `alpha` is applied to means. The configuration records requested values while the result table contains realized class counts and calibration outcomes. `MAP`, `weighted_avg`, `optimizer` and `max_iter` may be missing when irrelevant for the model. In particular `max_iter` is recorded for MH variants only.
+
+### 8.4 Distributed execution and merge contract
+
+The distributed runner (`scripts/run_simulation.R`, `cluster/slurm/run.sbatch`, `scripts/merge_shards.R`) was introduced in [commit `fbe7eb3`](https://github.com/fantasy2fry/gipsDA_paper/commit/fbe7eb31c2e7a0c79eb6a1dd0165bcfae9b7f1ef). It uses independent single-node R processes, not MPI or a shared parallel R session.
+
+- `GIPS_SHARD_COUNT` and `GIPS_SHARD_INDEX` are positive integer environment variables (default `1` for both). The index is one-based and cannot exceed the count. Distributed run IDs must end in `-s<index>`; for example, `arxiv-v1-eden-s1` and `arxiv-v1-eden-s2`.
+- Each job first calls `prepare_run()` on the **full** configuration. Only afterward does it filter the DGP, block and task tables in memory by the assignment `((dgp_id + dgp_rep - 2L) %% shard_count) + 1L`. All blocks and replications belonging to a DGP stay together. The original identifiers and seeds are not renumbered or regenerated.
+- Shards have separate output directories and `.running` locks. Their manifests and design CSVs describe the entire campaign, not only their local DGPs. The scientific signature is identical across shards if the source, config and runtime signatures match. Worker counts and scheduler job IDs need not match.
+- The Slurm wrapper skips aggregation for distributed runs. A completed shard is not a complete publication campaign. `status.sh` uses the full design denominator and will therefore display 50% for a completed shard in the current two-way split.
+- `merge_shards.R <base_run_id> <shard_count>` requires all named shard directories, no active shard locks and a nonexistent destination. It compares full manifest signatures and checks that the union of DGP and checkpoint filenames is exactly the expected set, without duplicates. It creates a temporary destination, uses hard links where possible (copies otherwise), copies the full design metadata from the first shard, and renames the temporary directory to the destination after the file checks. Original shard directories remain available.
+- Run `aggregate_results.R <base_run_id>` only after merging. It validates expected task coverage, unique `(task_id, model)` keys and result row counts. Inspect fit and metric statuses separately. The merge validates file coverage, not the numerical equivalence or scientific correctness of each result. A cross-node environment mismatch causes the merge to stop; do not bypass the signature check to force a merge.
+
+Do not change shard count, index, scientific config, code or environment while resuming a shard. The current manifest does not independently record shard count/index; preserve these in the submission commands and logs. A different worker count is safe for the deterministic design. Separate per-shard `sessionInfo.txt` files and Slurm logs should be archived; the merged directory contains only the first shard's copied session metadata. Hard-linked checkpoint contents should be treated as immutable. If hard links fail, the fallback copies can require additional disk space and file quota.
 
 ## 9. How to run locally
 
@@ -375,7 +393,7 @@ Do not use `Rscript --vanilla` for ordinary simulation commands because the proj
 | `quick` | 5 | 10 | 10 | 100 |
 | `pilot` | 20 | 120 | 240 | 2,400 |
 | `eden_check` | 198 | 792 | 792 | 7,920 |
-| `arxiv_v1` (deadline-oriented configuration) | 1,980 | 31,680 | 95,040 | 950,400 |
+| `arxiv_v1` (full publication configuration) | 3,960 | 63,360 | 190,080 | 1,900,800 |
 
 `quick` and `pilot` use reduced factor levels and settings. `eden_check` inherits the main configuration, replaces `n_dgp` and `n_reps` with one, uses sizes 3 and 50 and a separate test-only master seed `20261205`. It covers every base configuration without claiming that the main campaign was executed. It is an engineering validation, not a sample to pool with the main results.
 
@@ -399,7 +417,7 @@ Rscript -e 'source("config/arxiv_v1.R"); source("R/design.R"); d <- make_design(
 
 ## 10. Run on Eden (CPU-only)
 
-See [cluster/EDEN.md](cluster/EDEN.md) for SSH, Slurm accounts, storage, and configuration details. The current pipeline runs on **one compute node**, with multiple R processes. GPUs, CUDA and MPI are unnecessary. Request resources within the authorized account/partition limits; available CPUs reported by `sfree` do not guarantee immediate allocation.
+See [cluster/EDEN.md](cluster/EDEN.md) for SSH, Slurm accounts, storage, and configuration details. Each Slurm job runs on **one compute node**, with multiple R processes. The complete campaign can run on multiple nodes by assigning disjoint DGP shards to independent jobs. GPUs, CUDA and MPI are unnecessary. Request resources within the authorized account/partition limits; available CPUs reported by `sfree` do not guarantee immediate allocation.
 
 ### 10.1 Environment setup (once per compatible checkout/environment)
 
@@ -442,67 +460,167 @@ sacct -j JOBID --format=JobID,State,Elapsed,AllocCPUS,ReqMem,MaxRSS,TotalCPU,Exi
 
 ### 10.3 Main publication campaign
 
-After confirming the intended config and ensuring sufficient file quota:
+Before submitting, confirm the resolved design (Section 9), the authorized Slurm account, available resources and remaining file quota. Leave `EDEN_NODE=""` in `cluster/.env` to allow Slurm to choose eligible nodes. A GPU is not requested even on GPU-equipped nodes.
 
 ```bash
 sfree
 lfs quota -hp $(id -u) /mnt/evafs
-DRY_RUN=1 bash cluster/submit.sh 24:00:00 arxiv_v1 32 64G arxiv-v1-eden
-bash cluster/submit.sh 24:00:00 arxiv_v1 32 64G arxiv-v1-eden
-watch -n 30 bash cluster/status.sh arxiv-v1-eden
 ```
 
-`submit.sh` takes `TIME PROFILE CPUS MEM [RUN_ID]`. It requests one node and one Slurm task, with `CPUS` allocated to R workers. The BLAS/OpenMP thread count is constrained to one per process. The batch job remains active if the SSH session is disconnected. The 24-hour limit is a scheduler ceiling, not a promised runtime; a dry run does not reserve resources. Set a shorter time limit if appropriate for the applicable account/partition rules.
+#### Single-node execution (alternative)
+
+```bash
+DRY_RUN=1 bash cluster/submit.sh 24:00:00 arxiv_v1 32 64G arxiv-v1-single
+bash cluster/submit.sh 24:00:00 arxiv_v1 32 64G arxiv-v1-single
+watch -n 30 bash cluster/status.sh arxiv-v1-single
+```
+
+This is an alternative to, not an additional part of, the two-shard publication campaign. The current design is large enough that a 24-hour single-node time limit may be insufficient. Do not run these commands against the active distributed campaign.
+
+#### Small distributed integration test (for future deployments)
+
+Before a new production deployment, a fresh `quick` run can exercise sharding and merging on the cluster:
+
+```bash
+GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=1 \
+  bash cluster/submit.sh 00:10:00 quick 2 4G shard-test-s1
+GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=2 \
+  bash cluster/submit.sh 00:10:00 quick 2 4G shard-test-s2
+```
+
+After both test jobs have completed, use a compute allocation with the project runtime to execute `Rscript scripts/merge_shards.R shard-test 2` followed by `Rscript scripts/aggregate_results.R shard-test`. Expect five DGPs, ten blocks and 100 model rows in total (not necessarily equal-sized shards for this odd DGP count). Verify all statuses and unique result keys. Use fresh test IDs if rerunning. The supplied records confirm single-node validation but do not include a completed distributed integration-test log; this example is a recommended test, not a claim that it has already passed.
+
+#### Two-shard publication execution
+
+The publication run was submitted on 2026-12-06 with the following commands. These are recorded for reproducibility; **do not submit duplicate jobs while the originals are pending or running**.
+
+```bash
+GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=1 \
+  bash cluster/submit.sh 24:00:00 arxiv_v1 32 96G arxiv-v1-eden-s1
+GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=2 \
+  bash cluster/submit.sh 24:00:00 arxiv_v1 32 96G arxiv-v1-eden-s2
+```
+
+The second pending job was subsequently changed from 32 to 24 CPUs while retaining the 24-hour time limit and 96 GiB memory request. At the last supplied scheduler snapshot, the allocations were:
+
+| Shard | Slurm job ID | Requested CPUs | Requested RAM | Time limit | Planned model rows | Last reported state |
+|---|---:|---:|---:|---:|---:|---|
+| `arxiv-v1-eden-s1` | 2055156 | 32 | 96 GiB | 24 h | 950,400 | Running on `stud-1` |
+| `arxiv-v1-eden-s2` | 2055157 | 24 | 96 GiB | 24 h | 950,400 | Pending (`Priority`) |
+| Total | — | 56 if concurrent | 192 GiB if concurrent | Per job | 1,900,800 | Not yet complete |
+
+`submit.sh` takes `TIME PROFILE CPUS MEM [RUN_ID]`, requests one node and one Slurm task, and exports the environment (including shard variables). `run.sbatch` reads `SLURM_CPUS_PER_TASK` to determine the worker count. Numerical library thread counts are constrained to one per process. Changes to a pending job's CPU allocation do not alter its scientific assignment or seed schedule. The batch job remains active if the SSH session is disconnected.
+
+The 24-hour limit is a scheduler ceiling, not a promised runtime. Slurm's `sfree` output describes available resources, not guaranteed schedulability: higher-priority jobs and backfill plans can prevent immediate use of apparently free CPUs. `squeue --start` is a revisable estimate, not a node reservation requested by the user. The submitted jobs request a 24-hour limit; `TimeMin=N/A` was explicitly verified for shard 2, so no shorter backfill limit has been requested for that job. Do not use another account to circumvent cluster policy.
+
+#### Monitoring
 
 ```bash
 squeue --me
-ls -lt cluster/logs | head
-# Use the actual submitted job ID to avoid confusing different runs.
-tail -f cluster/logs/*JOBID*.log
+squeue --start -j 2055157
+scontrol show job 2055157
+# Use the actual submitted ID to avoid confusing different runs.
+tail -f cluster/logs/*2055156*.log
 ```
 
-Progress is completed blocks divided by planned blocks, **not a linear time estimator**: DGP calibration and fits vary substantially with dimension and class count. Slow DGPs may cluster at the end of the run. The job also needs time to combine and write all results.
-
-If a job times out or is cancelled, confirm termination via `squeue`/`sacct` and inspect `results/runs/<run_id>/.running/owner.txt` if a lock remains. Only once no previous job/process is running, remove the stale lock:
+For the current two-way split, use the per-shard denominator 31,680 and the global denominator 63,360:
 
 ```bash
-rm -f results/runs/arxiv-v1-eden/.running/owner.txt
-rmdir results/runs/arxiv-v1-eden/.running
+watch -n 60 '
+total=0
+for s in 1 2; do
+    n=$(find "results/runs/arxiv-v1-eden-s$s/checkpoints" \
+        -maxdepth 1 -type f -name "block_*.rds" 2>/dev/null | wc -l)
+    printf "Shard %s: %d / 31680\n" "$s" "$n"
+    total=$((total+n))
+done
+printf "Total: %d / 63360\n" "$total"
+awk -v n="$total" "BEGIN {printf \"Progress: %.2f%%\\n\", 100*n/63360}"
+squeue --me
+'
 ```
 
-Resubmit the same command with the same run ID and unchanged code/config/environment. Completed blocks will be skipped; an interrupted block may be recomputed. Never launch two jobs with the same run ID. Use `scancel JOBID` only when intentionally stopping a job.
+The progress metric counts completed blocks, not successful fits and **not a linear time estimator**. DGP calibration and fits vary substantially with dimension and class count. The final DGPs can be much slower than early ones. A completed shard still needs merging and final aggregation to yield publication-ready raw tables.
 
-### 10.4 Observed Eden validation benchmark
+#### Recovery and resumption
 
-On 2026-12-06, job 2055133 (`eden-check-v1`) completed successfully with eight allocated CPUs and 16 GiB requested RAM:
+If a job times out, is cancelled or fails, inspect the logs and `sacct`, confirm all previous processes for that run ID are terminated, and inspect its `.running/owner.txt`. A killed job may leave a stale lock. Only after verifying termination, remove the lock for the affected shard, for example:
 
-| Quantity | Observed value |
-|---|---:|
-| Simulation wall time | 1,095.86 s |
-| Full job elapsed time | 18 min 44 s |
-| Total CPU time | 2 h 15 min 59 s |
-| CPU utilization relative to allocation | Approximately 90.7% |
-| Slurm-reported batch MaxRSS | 3,485 MiB (not necessarily total simultaneous worker peak) |
-| Model rows with status `ok` | 7,920 / 7,920 |
-| Successful oracle calibrations | 188 / 198 |
-| Output directory | 8.1 MiB |
+```bash
+# Example for shard 2 ONLY, after verifying the old job has stopped.
+cat results/runs/arxiv-v1-eden-s2/.running/owner.txt
+rm -f results/runs/arxiv-v1-eden-s2/.running/owner.txt
+rmdir results/runs/arxiv-v1-eden-s2/.running
+```
 
-A crude linear fit-count extrapolation to the 950,400-row campaign gives about 9.1 hours at 32 CPU with ideal relative scaling, or about 12.2 hours at 75% of that scaling efficiency. Actual cost depends on hardware, scheduling, DGP calibration, sample sizes, I/O, aggregation, and parallel scaling. No measured 32-CPU benchmark is available at the time of writing. Prefer the smaller campaign under a tight delivery deadline; 20 DGPs and ten training sizes would require 2,376,000 model fits and roughly 22.8 hours at ideal relative scaling. The reduced grid is selected for time budget, not pilot performance.
+Resubmit the same shard with the same run ID, same shard count/index and unchanged code, scientific config and runtime. For example, for shard 2:
 
-The smaller campaign creates approximately 33,660 DGP/checkpoint files plus metadata. Verify remaining file-count quota in addition to disk quota, particularly when sharing the home directory with other ML environments. The CSV size extrapolates to roughly 450–500 MiB; exact size depends on diagnostic text. Full aggregation has not been stress-tested at this scale. The 64 GiB request provides headroom rather than reflecting a measured full-run requirement.
+```bash
+GIPS_SHARD_COUNT=2 GIPS_SHARD_INDEX=2 \
+  bash cluster/submit.sh 24:00:00 arxiv_v1 24 96G arxiv-v1-eden-s2
+```
 
-### 10.5 Collect and archive
+Completed blocks and calibrated DGPs are reused. Only interrupted unsaved work is recomputed. With 24 workers, at most 24 blocks may be in active computation at once, aside from unfinished calibration or other overhead. A shorter `TimeLimit` or `TimeMin` may improve scheduling flexibility, but Slurm can terminate a job at its actual assigned time limit; **automatic resubmission is not implemented**. Never launch overlapping jobs with the same shard ID. Do not edit the active checkout or change the shard assignment when resuming.
 
-On completion check `sacct`, the final log, `results.rds`, expected row count and status table. From the local `experiments/` directory, for example:
+### 10.4 Observed Eden validation benchmarks
+
+On 2026-12-06, the same reduced full-factorial profile was executed on eight and 32 CPUs. These are measurements of validation runs, not completed publication campaigns.
+
+| Quantity | 8 CPU (`eden-check-v1`, job 2055133) | 32 CPU (`eden-check-32cpu`, job 2055137) |
+|---|---:|---:|
+| Requested memory | 16 GiB | 64 GiB |
+| Simulation wall time | 1,095.86 s | Not available in supplied log |
+| Full job elapsed time | 18 min 44 s (1,124 s) | 5 min 45 s (345 s) |
+| Total CPU time | 2 h 15 min 59 s | 2 h 13 min |
+| CPU utilization relative to allocation | 90.7% | 72.3% |
+| Slurm-reported batch MaxRSS | 3,485 MiB | 13,525,344 KiB (~12.9 GiB) |
+| Slurm state / exit code | COMPLETED / 0:0 | COMPLETED / 0:0 |
+| Planned model rows | 7,920 | 7,920 |
+| Model rows explicitly verified `ok` | 7,920 / 7,920 | Not reported in supplied log |
+| Successful oracle calibrations | 188 / 198 | Not reported in supplied log |
+| Output directory | 8.1 MiB | Not reported in supplied log |
+
+The measured end-to-end speedup from eight to 32 CPUs is `1124 / 345 = 3.26`, or about 81.4% relative scaling efficiency. The CPU utilization figures above instead divide total CPU time by elapsed time times allocated CPUs; these are different quantities. Slurm's batch MaxRSS is an accounting statistic, not necessarily the total simultaneous peak memory of all forked workers. These timings do not establish numerical equivalence across different nodes, nor do they include queue time.
+
+Each publication shard has 950,400 model rows, 120 times the validation run's fit count. A crude fit-count extrapolation from the 32-CPU benchmark is `345 * 120 = 41,400 seconds` (11.5 hours) for one 32-CPU shard, and `11.5 * 32 / 24 = 15.33 hours` for one 24-CPU shard if throughput scales linearly. The latter is not a measured benchmark. Two concurrently running 32-CPU shards would therefore have an illustrative compute makespan of 11.5 hours; with the current 32/24-CPU requests, it is about 15 hours 20 minutes if both start together. With a delayed start, campaign completion is determined by the later-finishing shard plus merge and aggregation time. Actual performance depends on calibration amortization, model mix, learning-curve sizes, storage, hardware, scheduling and scaling; these estimates are not delivery guarantees.
+
+The full campaign creates 63,360 block files and 3,960 DGP files (67,320 files plus metadata). Check both byte and file-count quota and allow headroom (at least about 75,000 additional files for execution if hard links work at merge time). If the merger falls back to copying all files, temporary extra file-count usage can be of the same order as the full run. The CSV size extrapolates from the 8-CPU test to roughly 0.9 GiB (actual size depends on field lengths and diagnostics). The 96 GiB per-shard memory requests provide headroom; more memory does not imply faster CPU fitting. Full-scale merge and aggregation have not yet been validated at this volume.
+
+### 10.5 Merge, aggregate, collect and archive
+
+First confirm both publication shard jobs have finished successfully (`sacct`, final logs, absence of active run locks). The merged output must not already exist. Perform the large merge and aggregation on a compute allocation, not on the login node. For the current campaign:
+
+```bash
+source cluster/env.sh
+srun --account="$SBATCH_ACCOUNT" --partition="$EDEN_PARTITION" \
+  --nodes=1 --ntasks=1 --cpus-per-task=4 --mem=96G --time=02:00:00 \
+  bash -c '
+    set -e
+    source cluster/env.sh
+    source cluster/runtime.sh
+    Rscript scripts/merge_shards.R arxiv-v1-eden 2
+    Rscript scripts/aggregate_results.R arxiv-v1-eden
+    Rscript -e '\''d <- "results/runs/arxiv-v1-eden"; m <- readRDS(file.path(d,"manifest.rds")); x <- readRDS(file.path(d,"results.rds")); stopifnot(nrow(x) == nrow(m$signature$design$tasks)*10L, nrow(x) == 1900800L, !anyDuplicated(x[c("task_id","model")])); print(table(x$model, x$status))'\''
+  '
+```
+
+Expected merge output: 3,960 DGPs, 63,360 blocks and 1,900,800 model rows; aggregation should report 63,360/63,360 blocks. If a merge succeeded but aggregation failed, retain the merged directory and rerun aggregation alone in a suitable allocation. Do not rerun `merge_shards.R` against an existing destination. The merge is not a substitute for inspecting model and calibration statuses.
+
+The same merge and aggregation commands can be scheduled in a separate batch job with `--dependency=afterok:<job1>:<job2>` once the actual shard job IDs are known. If a shard is resubmitted with a different Slurm ID, update/recreate the dependent job to refer to the successful replacement. No automatic merge job is assumed to exist for this campaign.
+
+After successful aggregation, the merged output has the ordinary run layout from Section 8.2, at `results/runs/arxiv-v1-eden/`. From the local `experiments/` directory, for example, retrieve the primary analysis artifacts first:
 
 ```bash
 mkdir -p results/runs/arxiv-v1-eden
 rsync -av --progress \
+  --include='results.rds' --include='results.csv' \
+  --include='manifest.rds' --include='dgps.csv' \
+  --include='tasks.csv' --include='sessionInfo.txt' --exclude='*' \
   eden:~/projects/gipsDA_paper/experiments/results/runs/arxiv-v1-eden/ \
   results/runs/arxiv-v1-eden/
 ```
 
-For rapid analysis, copy the consolidated RDS/CSV, manifest, design CSVs, session information and relevant Slurm log first. Archive the DGPs and checkpoints as well for reproducibility/recovery; consider bundling the many small files into a tar archive on a compute allocation if transferring them individually is too slow. The cluster is not a backup. Keep important outputs elsewhere; do not commit massive generated output to Git.
+Archive the calibrated DGPs and all checkpoints as well, together with the per-shard manifests, per-shard session information, exact source revision and relevant Slurm logs. Consider bundling the many small files into a tar archive on a compute allocation if individual transfers are slow. Hard-linked output files need not be archived twice; keep a complete verified copy before removing originals. The cluster is not a backup. Keep important outputs elsewhere; do not commit massive generated output to Git.
 
 ## 11. What is different from the engineering thesis?
 
@@ -531,7 +649,7 @@ The comparison below refers to the engineering-thesis repository at [commit `1c8
 | Metrics | Accuracy and pROC multiclass AUC; no oracle gap or log-loss in the inspected utility | Accuracy, rank-based Hand–Till AUC, log-loss, empirical oracle accuracy/gap, fit and prediction time. Explicit posterior validation. |
 | Failure policy | Fit/prediction failures returned zero accuracy and zero AUC in the inspected synthetic utility | Distinguishes unavailable metrics from zero performance; preserves zero-penalized accuracy for robustness reporting, logs errors/warnings and success flags. No zero imputation for AUC/log-loss. |
 | Statistical tests | Thesis text describes signed-rank testing; `wilcoxon_test()` calls `wilcox.test(..., alternative="less", exact=FALSE)` without `paired=TRUE`, and synthetic samples were not paired | Design supports paired comparisons. Planned inference uses within-task differences summarized at independent DGP level. Formal inferential scripts are not implemented yet; do not claim that a paired test has already been run. |
-| Runtime | Parallel jobs and plotting/summary objects produced together | Explicit fit/prediction timing, modular aggregation, separate analysis, checkpointed DGP/block execution and CPU-only Slurm support. |
+| Runtime | Parallel jobs and plotting/summary objects produced together | Explicit fit/prediction timing, modular aggregation, separate analysis, checkpointed DGP/block execution and CPU-only Slurm support with deterministic multi-node sharding. Sharding changes execution, not the statistical design. |
 | Reproducibility | Master seed and saved plot/population/test objects | Explicit seed schedule, locked versions, manifest with code/environment fingerprints, saved DGPs and model-level records; deterministic job scheduling semantics. |
 | Real data | Several datasets; Breast Cancer script already used 30 predictors after dropping ID, without RF selection | Only Breast Cancer Wisconsin Diagnostic planned for v1, no RF feature selection. Other real datasets and expanded competitors are deferred. The new real-data script is not implemented yet. |
 
@@ -550,7 +668,7 @@ Recommended analysis workflow:
 1. Verify complete task/model coverage, count calibration statuses, report fit/prediction/full-metric success rates, and inspect warnings and errors by scenario, dimension, class count and size.
 2. Plot learning curves of accuracy, oracle gap, AUC and log-loss. Compare fit/prediction time and success rates. State how factor levels and DGPs are weighted when pooling; do not accidentally overweight a scenario because it has more permutation-factor levels.
 3. Compute paired contrasts by joining model results on `task_id` within a campaign. For conditional performance comparisons, use common-success pairs and report their denominator. Penalized accuracy gives a complementary all-attempt estimand.
-4. For fixed configuration, size and regime, average paired inner-replication differences **within DGP** first; use the resulting independent DGP-level differences for paired inference/intervals. A paired Wilcoxon signed-rank test (`paired = TRUE` on aligned DGP-level model summaries), or an appropriate DGP-level/hierarchical bootstrap, can be used if the assumptions and estimand are appropriate. Do not treat 30 inner tasks, ten models, or repeated test cases as independent DGPs. With ten DGPs per configuration, emphasize uncertainty/effect sizes rather than relying on significance alone.
+4. For fixed configuration, size and regime, average paired inner-replication differences **within DGP** first; use the resulting independent DGP-level differences for paired inference/intervals. A paired Wilcoxon signed-rank test (`paired = TRUE` on aligned DGP-level model summaries), or an appropriate DGP-level/hierarchical bootstrap, can be used if the assumptions and estimand are appropriate. Do not treat 60 inner tasks, ten models, or repeated test cases as independent DGPs. With 20 independent DGPs per configuration, emphasize uncertainty/effect sizes rather than relying on significance alone.
 5. Prespecify primary contrasts and a multiplicity policy before testing large families of comparisons. Prioritize symmetry vs baseline, shared vs class-specific symmetry, MAP vs averaging, and WA vs classical gipsLDA under imbalance. Distinguish descriptive exploratory plots from confirmatory analysis.
 6. Retain unattained calibration cases in the main analysis, report achieved oracle accuracy, and repeat relevant comparisons as a sensitivity analysis on successfully calibrated DGPs. Do not silently filter inconvenient results.
 7. Complete the real-data experiment separately. The planned Breast Cancer Wisconsin Diagnostic study should use shared stratified splits, remove the identifier, avoid random-forest feature selection, document any preprocessing fitted only on training data, and specify prior handling and training-size protocol. These design details are not yet finalized. Repeated splits of a single observed dataset are not independent population replicates; interpret their uncertainty accordingly.
@@ -565,12 +683,13 @@ Recommended analysis workflow:
 - The weighted-average and classical LDA estimators coincide for balanced class counts; do not claim independent evidence from duplicated balanced predictions. Under imbalanced counts they can differ.
 - Timings depend on the runtime, BLAS, optimizer, CPU allocation and storage. Do not combine laptop and Eden wall-clock measurements as if they were measured on one machine.
 - Manifest checks improve reproducibility but do not guarantee bitwise equality across operating systems, hardware and native libraries. The cluster test demonstrates functional correctness, not a formal numerical equivalence proof.
-- The full-scale aggregation, storage and runtime estimates remain unvalidated until the main campaign is completed. Check quota and preserve the original run manifest.
+- The full-scale distributed merge, aggregation, storage and runtime estimates remain unvalidated until the main campaign is completed. Check quota and preserve the original full manifest and per-shard logs. The current runner does not implement automatic restart after timeout, per-shard progress denominators, or automatic verification of shard count/index on resume beyond the run-ID suffix and full manifest. Keep the original shard assignment and do not mix outputs from incompatible configurations.
+- Scheduler priority/backfill can delay one shard independently of the other. CPU fit timings are measured under the actual hardware and load; a pending job's predicted start and elapsed-time extrapolations are not guarantees.
 - No final analysis/plotting or real-data implementation currently exists in this directory. When extending it, keep changes outside the source-fingerprinted simulation files during an active run, or work in a separate checkout. Document new methods, output schemas and tests before using them in the paper.
 
 ## 14. Quick context for collaborators and LLM-assisted development
 
-When modifying or analyzing this project, start with `config/arxiv_v1.R`, `R/design.R`, `R/models.R`, `R/oracle.R`, `R/simulation.R`, `R/evaluate.R`, `R/runner.R`, and the CLI entry points. Treat this README as a map; the source and saved manifest define the exact behavior of a particular run.
+When modifying or analyzing this project, start with `config/arxiv_v1.R`, `R/design.R`, `R/models.R`, `R/oracle.R`, `R/simulation.R`, `R/evaluate.R`, `R/runner.R`, and the CLI entry points, including `scripts/merge_shards.R` and `cluster/slurm/run.sbatch` for distributed execution. Treat this README as a map; the source and saved manifest define the exact behavior of a particular run.
 
 Invariants that must not be broken accidentally:
 
@@ -581,6 +700,9 @@ Invariants that must not be broken accidentally:
 - Balanced and imbalanced training have equal total counts; the test set is balanced in both.
 - Do not silently remove failed DGPs or failed model rows; respect missing metrics and report denominators.
 - Use seed schedules, not worker order, to control randomness; do not change a running campaign's scientific config or code.
+- Generate the complete design before partitioning DGPs. Preserve campaign-wide IDs and seeds; each DGP, with all its blocks and replications, belongs to exactly one shard. Never merge independently generated designs or rerun `make_design()` with shard-specific seeds or reduced `n_dgp` values.
+- The current `arxiv_v1` design is 198 base configurations × 20 DGPs × 8 sizes × 2 regimes × 3 replications × 10 models = 1,900,800 result rows. A two-shard run has 950,400 rows per shard. Keep execution resource changes separate from scientific design changes.
+- For distributed campaigns, validate full manifests and nonoverlapping, exhaustive DGP/block coverage before aggregation. Keep completed checkpoint files immutable and do not remove a live run lock.
 - Keep descriptive validation separate from scientific inference; do not present pilots as final results.
 - Do not add new baselines, change package versions, replace regularization or tune design choices using final results without documenting and agreeing on a new experimental protocol.
 
