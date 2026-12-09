@@ -1,0 +1,23 @@
+WDBC: repeated splits of one dataset; descriptive split variation only.
+Quantiles are not confidence intervals. No independent-population tests.
+results/real_data/breast-full-v1/manifest.rds: b7f595f94aa756f6ddacf6970ba18de2
+results/real_data/breast-full-v1/results.rds: d44c48ea430cc8b17deb1118a938acd2
+R version 4.6.1 (2026-06-24)
+Platform: aarch64-apple-darwin25.6.0
+Running under: macOS Tahoe 26.6.2
+
+Matrix products: default
+BLAS:   /opt/homebrew/Cellar/openblas/0.3.34/lib/libopenblasp-r0.3.34.dylib 
+LAPACK: /opt/homebrew/Cellar/r/4.6.1_2/lib/R/lib/libRlapack.dylib;  LAPACK version 3.12.1
+
+locale:
+[1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
+
+time zone: Europe/Warsaw
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices datasets  utils     methods   base     
+
+loaded via a namespace (and not attached):
+[1] compiler_4.6.1 tools_4.6.1    renv_1.3.1    
