@@ -161,3 +161,21 @@ table(Observed = test$Species, Predicted = pred$class)
 ```
 
 Rows correspond to observed species and columns to predictions. On this split, the classifier assigns one *versicolor* flower to *virginica* and correctly classifies the other 44 flowers.
+
+# Simulation study
+
+## Data-generating scenarios
+
+## Methods and evaluation
+
+## Classification performance across scenarios
+
+## Selecting a symmetry or averaging covariance estimates
+
+# Application to the Wisconsin Diagnostic Breast Cancer data
+
+## Data and evaluation protocol
+
+## Results across training sample sizes
+
+# Discussion
