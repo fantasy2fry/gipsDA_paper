@@ -46,16 +46,11 @@ Furthermore, the \CRANpkg{gips} approach utilized by our package does not requir
 
 We implement this approach in \CRANpkg{gipsDA} for discriminant analysis with many features and few observations.
 
-We highlight following functionalitites of our package: TODO
-* Funkcjonalności do zmyślenia / przekonania siebie samego
-
 The \CRANpkg{gipsDA} is available at \href{https://cran.r-project.org/web/packages/gipsDA/}{CRAN} and can be installed in R with the following command
 
 \begin{verbatim}
 install.packages("gipsDA")
 \end{verbatim}
-
-The rest of the article is organized as follows. TODO
 
 \section{Theoretical Underpinnings}\label{theoretical-underpinnings}
 
@@ -168,61 +163,6 @@ table(Observed = test$Species, Predicted = pred$class)
 \end{verbatim}
 
 Rows correspond to observed species and columns to predictions. On this split, the classifier assigns one \emph{versicolor} flower to \emph{virginica} and correctly classifies the other 44 flowers.
-
-\section{Exemplary Applications}\label{exemplary-applications}
-
-\section{Case Studies}\label{case-studies}
-
-The \CRANpkg{palmerpenguins} data features three penguin species which has a lovely illustration by Alison Horst in Figure \ref{fig:penguins-alison}.
-
-\begin{figure}
-\includegraphics[width=1\linewidth,height=0.3\textheight,alt={A picture of three different penguins with their species: Chinstrap, Gentoo, and Adelie. }]{figures/penguins} \caption{Artwork by \@allison\_horst}\label{fig:penguins-alison}
-\end{figure}
-
-Table \ref{tab:penguins-tab-static} prints at the first few rows of the \texttt{penguins} data:
-
-\begin{table}
-\centering
-\caption{\label{tab:penguins-tab-static}A basic table}
-\centering
-\fontsize{7}{9}\selectfont
-\begin{tabular}[t]{l|l|r|r|r|r|l|r}
-\hline
-species & island & bill\_length\_mm & bill\_depth\_mm & flipper\_length\_mm & body\_mass\_g & sex & year\\
-\hline
-Adelie & Torgersen & 39.1 & 18.7 & 181 & 3750 & male & 2007\\
-\hline
-Adelie & Torgersen & 39.5 & 17.4 & 186 & 3800 & female & 2007\\
-\hline
-Adelie & Torgersen & 40.3 & 18.0 & 195 & 3250 & female & 2007\\
-\hline
-Adelie & Torgersen & NA & NA & NA & NA & NA & 2007\\
-\hline
-Adelie & Torgersen & 36.7 & 19.3 & 193 & 3450 & female & 2007\\
-\hline
-Adelie & Torgersen & 39.3 & 20.6 & 190 & 3650 & male & 2007\\
-\hline
-\end{tabular}
-\end{table}
-
-Figure \ref{fig:penguins-ggplot} shows an plot of the penguins data, made using the \CRANpkg{ggplot2} package.
-
-\begin{verbatim}
-penguins %>% 
-  ggplot(aes(x = bill_depth_mm, y = bill_length_mm, 
-             color = species)) + 
-  geom_point()
-\end{verbatim}
-
-\begin{figure}
-\centering
-\pandocbounded{\includegraphics[keepaspectratio,alt={\label{fig:penguins-ggplot}A basic non-interactive plot made with the ggplot2 package on palmer penguin data. Three species of penguins are plotted with bill depth on the x-axis and bill length on the y-axis. Visit the online article to access the interactive version made with the plotly package.}]{gipsDA-paper_files/figure-latex/penguins-ggplot-1.pdf}}
-\caption{\label{fig:penguins-ggplot}A basic non-interactive plot made with the ggplot2 package on palmer penguin data. Three species of penguins are plotted with bill depth on the x-axis and bill length on the y-axis. Visit the online article to access the interactive version made with the plotly package.}
-\end{figure}
-
-\section{Summary}\label{summary}
-
-We have displayed various tooltips that are available in the package \pkg{ToOoOlTiPs}.
 
 \bibliography{RJreferences.bib}
 
